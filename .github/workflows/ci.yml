@@ -8,6 +8,18 @@ on:
 jobs:
   go:
     runs-on: ubuntu-latest
+    # Хранилище проверяется на настоящей базе, а не только в памяти.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: uzel
+          POSTGRES_PASSWORD: uzel
+          POSTGRES_DB: uzel
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U uzel" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      UZEL_TEST_DATABASE_URL: postgres://uzel:uzel@localhost:5432/uzel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

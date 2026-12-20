@@ -23,6 +23,24 @@ func NewMemory() *Memory { return &Memory{keys: map[string]Key{}} }
 
 func (m *Memory) Close() {}
 
+func (m *Memory) Ping(context.Context) error { return nil }
+
+func (m *Memory) InsertRequests(_ context.Context, batch []Request) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := make(map[string]bool, len(m.requests))
+	for _, r := range m.requests {
+		seen[r.ID] = true
+	}
+	for _, r := range batch {
+		if !seen[r.ID] {
+			seen[r.ID] = true
+			m.requests = append(m.requests, r)
+		}
+	}
+	return nil
+}
+
 func (m *Memory) CreateKey(_ context.Context, k Key) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

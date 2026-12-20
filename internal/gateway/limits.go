@@ -3,135 +3,119 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"math"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/miroslavrov/uzel/internal/store"
 )
 
-// rateLimiter — предел запросов в минуту по ключам («ведро с жетонами»).
-// Состояние хранится в памяти процесса: шлюз рассчитан на один экземпляр.
-type rateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*bucket
-	now     func() time.Time
-}
-
-type bucket struct {
-	tokens float64
-	last   time.Time
-}
-
-func newRateLimiter() *rateLimiter {
-	return &rateLimiter{buckets: map[string]*bucket{}, now: time.Now}
-}
-
-// allow списывает один запрос. Если предел исчерпан, возвращает время до следующего.
-func (l *rateLimiter) allow(keyID string, rpm int) (bool, time.Duration) {
-	if rpm <= 0 {
-		return true, 0
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.now()
-	rate := float64(rpm) / 60
-	b := l.buckets[keyID]
-	if b == nil {
-		b = &bucket{tokens: float64(rpm), last: now}
-		l.buckets[keyID] = b
-	}
-	b.tokens = math.Min(float64(rpm), b.tokens+now.Sub(b.last).Seconds()*rate)
-	b.last = now
-	if b.tokens < 1 {
-		return false, time.Duration((1 - b.tokens) / rate * float64(time.Second))
-	}
-	b.tokens--
-	return true, 0
-}
-
-// budgetCache хранит перечень бюджетов и расходы недолго, чтобы не считать
-// суммы по журналу на каждый запрос.
+// budgetCache хранит перечень бюджетов недолго, чтобы не читать его из базы
+// на каждый запрос. Расходы запоминает g.Spend.
 type budgetCache struct {
-	mu      sync.Mutex
-	list    []store.Budget
-	listAt  time.Time
-	spend   map[string]spendEntry
-	ttl     time.Duration
-	listTTL time.Duration
+	mu     sync.Mutex
+	list   []store.Budget
+	listAt time.Time
+	ttl    time.Duration
 }
 
-type spendEntry struct {
-	value float64
-	at    time.Time
-}
+// spendTTL — сколько помнится расход, посчитанный по журналу. Перечень
+// бюджетов помнится столько же.
+const spendTTL = 3 * time.Second
 
-func newBudgetCache() *budgetCache {
-	return &budgetCache{spend: map[string]spendEntry{}, ttl: 3 * time.Second, listTTL: 3 * time.Second}
-}
+func newBudgetCache() *budgetCache { return &budgetCache{ttl: spendTTL} }
 
+// reset заставляет перечитать перечень при следующем запросе.
 func (c *budgetCache) reset() {
 	c.mu.Lock()
-	c.listAt = time.Time{}
-	c.spend = map[string]spendEntry{}
+	if !c.listAt.IsZero() {
+		c.listAt = time.Unix(1, 0)
+	}
 	c.mu.Unlock()
 }
 
-// exceeded возвращает первый исчерпанный бюджет, действующий на ключ.
-func (g *Gateway) budgetExceeded(ctx context.Context, k store.Key) (*store.Budget, error) {
+// spendID — имя, под которым запоминается расход бюджета за текущий период.
+func spendID(b store.Budget, now time.Time) string {
+	return b.ID + ":" + strconv.FormatInt(b.PeriodStart(now).Unix(), 10)
+}
+
+func (g *Gateway) budgetList(ctx context.Context, now time.Time) ([]store.Budget, error) {
 	c := g.budgets
-	now := time.Now()
 	c.mu.Lock()
-	fresh := now.Sub(c.listAt) < c.listTTL
+	fresh := now.Sub(c.listAt) < c.ttl
+	known := !c.listAt.IsZero()
 	list := c.list
 	c.mu.Unlock()
-	if !fresh {
-		var err error
-		if list, err = g.Store.ListBudgets(ctx); err != nil {
+	if fresh {
+		return list, nil
+	}
+	fetched, err := g.Store.ListBudgets(ctx)
+	if err != nil {
+		if !known {
 			return nil, err
 		}
-		c.mu.Lock()
-		c.list, c.listAt = list, now
-		c.mu.Unlock()
+		// Хранилище недоступно: действует последний известный перечень.
+		// Расходы при этом проверяются как обычно.
+		g.Log.Warn("перечень бюджетов взят из памяти экземпляра", "err", err)
+		return list, nil
+	}
+	list = fetched
+	c.mu.Lock()
+	c.list, c.listAt = list, now
+	c.mu.Unlock()
+	return list, nil
+}
+
+// budgetExceeded возвращает первый исчерпанный бюджет, действующий на ключ.
+func (g *Gateway) budgetExceeded(ctx context.Context, k store.Key) (*store.Budget, error) {
+	now := time.Now()
+	list, err := g.budgetList(ctx, now)
+	if err != nil {
+		return nil, err
 	}
 	for i := range list {
 		b := list[i]
 		if !b.AppliesTo(k) {
 			continue
 		}
-		c.mu.Lock()
-		e, ok := c.spend[b.ID]
-		c.mu.Unlock()
-		if !ok || now.Sub(e.at) >= c.ttl {
-			v, err := g.Store.Spend(ctx, b.Scope, b.Subject, b.PeriodStart(now))
-			if err != nil {
+		id := spendID(b, now)
+		v, ok := g.Spend.Get(ctx, id)
+		if !ok {
+			if v, err = g.Store.Spend(ctx, b.Scope, b.Subject, b.PeriodStart(now)); err != nil {
 				return nil, err
 			}
-			e = spendEntry{value: v, at: now}
-			c.mu.Lock()
-			c.spend[b.ID] = e
-			c.mu.Unlock()
+			g.Spend.Set(ctx, id, v)
 		}
-		if e.value >= b.Limit {
+		if v >= b.Limit {
 			return &b, nil
 		}
 	}
 	return nil, nil
 }
 
-// addSpend учитывает расход только что выполненного запроса в кеше.
-func (c *budgetCache) addSpend(k store.Key, cost float64) {
+// addSpend прибавляет расход только что выполненного запроса к запомненным:
+// так его сразу видят все экземпляры шлюза, не дожидаясь записи журнала в базу.
+func (g *Gateway) addSpend(k store.Key, cost float64) {
 	if cost == 0 {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, b := range c.list {
-		if e, ok := c.spend[b.ID]; ok && b.AppliesTo(k) {
-			e.value += cost
-			c.spend[b.ID] = e
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	now := time.Now()
+	g.budgets.mu.Lock()
+	list := g.budgets.list
+	g.budgets.mu.Unlock()
+	for _, b := range list {
+		if b.AppliesTo(k) {
+			g.Spend.Add(ctx, spendID(b, now), cost)
 		}
 	}
+}
+
+// resetBudgets забывает перечень бюджетов и расходы после изменения бюджетов.
+func (g *Gateway) resetBudgets(ctx context.Context) {
+	g.budgets.reset()
+	g.Spend.Reset(ctx)
 }
 
 var scopeNames = map[string]string{

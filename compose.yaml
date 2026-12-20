@@ -1,20 +1,71 @@
-# Демонстрационный запуск: шлюз, база и две учебные модели.
+# Демонстрационный запуск: балансировщик, два экземпляра шлюза, база, Redis,
+# компонент исходящих соединений, две учебные модели и сбор показателей.
 #   docker compose up --build
+# Панель и API: http://localhost:8080, показатели: http://localhost:9090
 name: uzel
 
+# Общие настройки экземпляров шлюза. Экземпляры одинаковы и не хранят
+# состояния: всё общее лежит в базе и в Redis.
+x-gateway: &gateway
+  build: .
+  environment:
+    UZEL_DATABASE_URL: postgres://uzel:uzel@db:5432/uzel
+    UZEL_REDIS_URL: redis://redis:6379/0
+    UZEL_ADMIN_TOKEN: ${UZEL_ADMIN_TOKEN:-admin-dev-token}
+    UZEL_METRICS_TOKEN: ${UZEL_METRICS_TOKEN:-metrics-dev-token}
+  volumes:
+    - ./deploy/uzel.yaml:/etc/uzel/uzel.yaml:ro
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://localhost:8080/readyz"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+  # Дольше, чем drain_s + shutdown_s в настройках: потоковые ответы успевают завершиться.
+  stop_grace_period: 80s
+  restart: unless-stopped
+  networks: [inner]
+
 services:
-  uzel:
-    build: .
-    environment:
-      UZEL_DATABASE_URL: postgres://uzel:uzel@db:5432/uzel
-      UZEL_ADMIN_TOKEN: ${UZEL_ADMIN_TOKEN:-admin-dev-token}
+  # Балансировщик: единственная точка входа. Экземпляр, переставший
+  # отвечать, исключается из обслуживания.
+  lb:
+    image: nginx:1.27-alpine
     volumes:
-      - ./deploy/uzel.yaml:/etc/uzel/uzel.yaml:ro
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "8080:8080"
     depends_on:
-      db:
+      gateway-1:
         condition: service_healthy
+      gateway-2:
+        condition: service_healthy
+    networks: [inner]
+
+  gateway-1: *gateway
+  gateway-2: *gateway
+
+  # Общие счётчики: предел запросов в минуту и расходы по бюджетам.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [inner]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
     networks: [inner]
 
   # Компонент исходящих соединений: единственный, кто видит внешнюю сеть.

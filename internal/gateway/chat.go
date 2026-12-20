@@ -3,8 +3,8 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/miroslavrov/uzel/internal/anthropic"
+	"github.com/miroslavrov/uzel/internal/breaker"
 	"github.com/miroslavrov/uzel/internal/chat"
 	"github.com/miroslavrov/uzel/internal/mask"
 	"github.com/miroslavrov/uzel/internal/models"
@@ -50,6 +51,8 @@ func apiError(w http.ResponseWriter, api string, status int, code, msg string) {
 
 func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, api string) {
 	started := time.Now()
+	g.Metrics.Active.Inc()
+	defer g.Metrics.Active.Dec()
 	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, Owner: key.Owner, Team: key.Team, Project: key.Project, API: api}
 	w.Header().Set("X-Uzel-Request-Id", rec.ID)
 	// Отказ пишется в журнал так же, как и успешный запрос.
@@ -63,7 +66,8 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 		g.logRequest(rec)
 	}
 
-	if ok, wait := g.limiter.allow(key.ID, key.RPM); !ok {
+	if ok, wait := g.Limiter.Allow(r.Context(), key.ID, key.RPM); !ok {
+		g.Metrics.Rejections.WithLabelValues("rate_limit").Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		fail(429, "rate_limit_exceeded", fmt.Sprintf("превышен предел ключа: %d запросов в минуту", key.RPM))
 		return
@@ -101,7 +105,9 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 	}
 
 	// Проверяются все сообщения запроса, включая результаты инструментов.
+	checkStarted := time.Now()
 	res := g.Checker.Check(r.Context(), chat.Extract(original))
+	g.Metrics.Check.Observe(time.Since(checkStarted).Seconds())
 	rec.Reason, rec.Findings, rec.PolicyVersion = res.Reason, res.Findings, res.PolicyVersion
 
 	// Маскирование нужно, только если запрос действительно уходит наружу.
@@ -133,6 +139,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 			return
 		}
 		if b != nil {
+			g.Metrics.Rejections.WithLabelValues("budget").Inc()
 			fail(429, "budget_exceeded", budgetMessage(b))
 			return
 		}
@@ -148,26 +155,82 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 
 	w.Header().Set("X-Uzel-Decision", rec.Decision)
 	out := &reply{w: w, api: api, model: rec.ModelRequested, masker: masker}
-	for i, m := range candidates {
-		last := i == len(candidates)-1
-		rec.ModelUsed, rec.Zone, rec.Fallback = m.ID, m.Zone, i > 0
-		status, u, err := g.forward(out, r, m, body, rec.Stream, last)
-		if errors.Is(err, errRetry) {
-			g.Log.Warn("модель недоступна, переход к резервной", "model", m.ID, "status", status)
-			continue
-		}
-		rec.Status = status
-		rec.TokensIn, rec.TokensOut = u.PromptTokens, u.CompletionTokens
-		rec.Cost = m.Cost(u.PromptTokens, u.CompletionTokens)
-		if err != nil {
-			rec.Error = "upstream_error"
-			g.Log.Warn("ошибка обращения к модели", "model", m.ID, "err", err)
-		}
-		break
+	if !g.send(out, r, candidates, body, &rec) {
+		// Ни одна модель цепочки не приняла запрос: предохранители разомкнуты.
+		w.Header().Set("Retry-After", strconv.Itoa(g.res.BreakerOpenS))
+		apiError(w, api, 503, "upstream_unavailable", "модель временно недоступна, повторите запрос позже")
+		rec.Status, rec.Error = 503, "circuit_open"
 	}
 	rec.DurationMS = int(time.Since(started).Milliseconds())
-	g.budgets.addSpend(key, rec.Cost)
+	g.addSpend(key, rec.Cost)
 	g.logRequest(rec)
+}
+
+// send проходит цепочку моделей, пока одна из них не ответит клиенту.
+//
+// К одной модели запрос повторяется с растущей паузой, затем шлюз переходит
+// к резервной. Повтор и переход возможны, только пока клиенту ничего не
+// отправлено: начатый потоковый ответ не дублируется и не подменяется.
+// Модель с разомкнутым предохранителем пропускается сразу, без ожидания.
+// Возвращает false, если клиенту ничего не отправлено.
+func (g *Gateway) send(out *reply, r *http.Request, chain []models.Model, body map[string]any, rec *store.Request) bool {
+	// Заведомо недоступные модели убираются заранее, чтобы последняя
+	// рабочая модель цепочки знала, что она последняя.
+	candidates := chain[:0:0]
+	for _, m := range chain {
+		if g.Breakers.For(m.ID).State() == breaker.Open {
+			g.Metrics.Upstream.WithLabelValues(m.ID, "breaker_open").Inc()
+			continue
+		}
+		candidates = append(candidates, m)
+	}
+	for i, m := range candidates {
+		if r.Context().Err() != nil {
+			// Клиент разорвал соединение: отвечать некому.
+			rec.Status, rec.Error = 499, "client_closed"
+			return true
+		}
+		br := g.Breakers.For(m.ID)
+		lastModel := i == len(candidates)-1
+		for attempt := 0; attempt <= g.res.Retries; attempt++ {
+			if attempt > 0 && sleep(r.Context(), g.backoff(attempt)) != nil {
+				break
+			}
+			if !br.Allow() {
+				g.Metrics.Upstream.WithLabelValues(m.ID, "breaker_open").Inc()
+				break
+			}
+			rec.ModelUsed, rec.Zone, rec.Fallback = m.ID, m.Zone, m.ID != chain[0].ID
+			res := g.forward(out, r, m, body, rec.Stream, lastModel, lastModel && attempt == g.res.Retries)
+			switch {
+			case r.Context().Err() != nil:
+				// Клиент ушёл: о состоянии модели это ничего не говорит.
+				br.Cancel()
+			case res.failed:
+				br.Failure()
+				g.Metrics.Upstream.WithLabelValues(m.ID, "error").Inc()
+			default:
+				br.Success()
+				g.Metrics.Upstream.WithLabelValues(m.ID, "ok").Inc()
+			}
+			if res.answered {
+				rec.Status = res.status
+				rec.TokensIn, rec.TokensOut = res.usage.PromptTokens, res.usage.CompletionTokens
+				rec.Cost = m.Cost(res.usage.PromptTokens, res.usage.CompletionTokens)
+				if res.err != nil {
+					rec.Error = "upstream_error"
+					g.Log.Warn("ошибка обращения к модели", "model", m.ID, "err", res.err)
+				}
+				return true
+			}
+			g.Log.Warn("модель не ответила", "model", m.ID, "status", res.status, "attempt", attempt+1, "err", res.err)
+			if !res.failed {
+				// Модель жива, но отказала (перегружена): повторять ей запрос незачем.
+				break
+			}
+		}
+	}
+	return false
 }
 
 // route выбирает модель по решению проверки.
@@ -191,13 +254,24 @@ func (g *Gateway) route(requested models.Model, action policy.Action) (m models.
 	}
 }
 
-var errRetry = errors.New("retry")
+// result — итог одного обращения к модели.
+type result struct {
+	status int
+	usage  usage
+	err    error
+	// answered: клиенту отправлен ответ (или его начало), запрос завершён.
+	answered bool
+	// failed: модель не работает (сбой соединения, ошибка 5xx, обрыв потока).
+	failed bool
+}
 
 // forward отправляет запрос модели и передаёт ответ клиенту.
-// Пока клиенту ничего не отправлено, сбой модели возвращается как errRetry,
-// если есть следующая модель в резервной цепочке.
-func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[string]any, stream, last bool) (int, usage, error) {
-	var u usage
+//
+// Сбой модели (нет соединения, ошибка 5xx) не передаётся клиенту, пока есть
+// что попробовать ещё: повтор или резервная модель. Отказ из-за перегрузки (429)
+// не передаётся, пока есть резервная модель. На последней попытке (final)
+// клиент получает ответ модели как есть.
+func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[string]any, stream, lastModel, final bool) result {
 	w := out.w
 	send := make(map[string]any, len(body)+1)
 	for k, v := range body {
@@ -218,30 +292,37 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 	payload, err := json.Marshal(send)
 	if err != nil {
 		apiError(w, out.api, 500, "internal_error", "не удалось подготовить запрос")
-		return 500, u, err
+		return result{status: 500, err: err, answered: true}
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
+	// Отмена нужна, чтобы оборвать соединение с моделью, если она замолчала посреди потока.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
 		apiError(w, out.api, 500, "internal_error", "некорректный адрес модели")
-		return 500, u, err
+		return result{status: 500, err: err, answered: true}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if m.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+m.APIKey)
 	}
+	started := time.Now()
 	resp, err := g.clientFor(m).Do(req)
 	if err != nil {
-		if !last && r.Context().Err() == nil {
-			return 502, u, errRetry
+		if !final && r.Context().Err() == nil {
+			return result{status: 502, err: err, failed: true}
 		}
 		apiError(w, out.api, 502, "upstream_unavailable", "модель недоступна")
-		return 502, u, err
+		return result{status: 502, err: err, answered: true, failed: true}
 	}
 	defer resp.Body.Close()
-	if !last && (resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests) {
+	g.Metrics.UpstreamDuration.WithLabelValues(m.ID).Observe(time.Since(started).Seconds())
+	failed := resp.StatusCode >= 500
+	if (failed && !final) || (resp.StatusCode == http.StatusTooManyRequests && !lastModel) {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		return resp.StatusCode, u, errRetry
+		return result{status: resp.StatusCode, failed: failed}
 	}
+	res := result{status: resp.StatusCode, answered: true, failed: failed}
 
 	w.Header().Set("X-Uzel-Model", m.ID)
 	if v := resp.Header.Get("Retry-After"); v != "" {
@@ -252,36 +333,44 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 		data, err := io.ReadAll(resp.Body)
 		if err != nil {
 			apiError(w, out.api, 502, "upstream_error", "ответ модели оборван")
-			return 502, u, err
+			res.status, res.err, res.failed = 502, err, true
+			return res
 		}
 		var parsed struct {
 			Usage *usage `json:"usage"`
 		}
 		if json.Unmarshal(data, &parsed) == nil && parsed.Usage != nil {
-			u = *parsed.Usage
+			res.usage = *parsed.Usage
 		}
 		out.whole(resp.StatusCode, contentType, data)
-		return resp.StatusCode, u, nil
+		return res
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
+	// Балансировщик перед шлюзом не должен накапливать поток.
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
 	reader := bufio.NewReaderSize(resp.Body, 64<<10)
+	idle := time.Duration(g.res.StreamIdleS) * time.Second
+	watchdog := time.AfterFunc(idle, cancel)
+	defer watchdog.Stop()
 	for {
 		line, err := reader.ReadBytes('\n')
+		watchdog.Reset(idle)
 		if len(line) > 0 {
 			if bytes.HasPrefix(line, []byte("data:")) && bytes.Contains(line, []byte(`"usage"`)) {
 				var chunk struct {
 					Usage *usage `json:"usage"`
 				}
 				if json.Unmarshal(bytes.TrimSpace(line[5:]), &chunk) == nil && chunk.Usage != nil {
-					u = *chunk.Usage
+					res.usage = *chunk.Usage
 				}
 			}
 			if werr := out.line(line); werr != nil {
-				return resp.StatusCode, u, werr
+				res.err = werr
+				return res
 			}
 			if flusher != nil && (len(line) <= 2 || err != nil) {
 				flusher.Flush()
@@ -294,10 +383,10 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 			if flusher != nil {
 				flusher.Flush()
 			}
-			if err == io.EOF {
-				return resp.StatusCode, u, nil
+			if err != io.EOF {
+				res.err, res.failed = err, true
 			}
-			return resp.StatusCode, u, err
+			return res
 		}
 	}
 }

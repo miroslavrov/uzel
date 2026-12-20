@@ -75,6 +75,8 @@ func (g *Gateway) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
 		g.storageError(w, err)
 		return
 	}
+	// На этом экземпляре отзыв действует сразу.
+	g.keys.reset()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -143,7 +145,13 @@ func (g *Gateway) adminPolicyHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) adminListModels(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"models": g.Models.List(), "mode": g.Mode, "detector": g.Checker.Detector != nil, "egress": g.Egress != nil})
+	list := g.Models.List()
+	// Состояние предохранителя каждой модели на этом экземпляре шлюза.
+	states := make(map[string]string, len(list))
+	for _, m := range list {
+		states[m.ID] = g.Breakers.For(m.ID).State().String()
+	}
+	writeJSON(w, 200, map[string]any{"models": list, "mode": g.Mode, "detector": g.Checker.Detector != nil, "egress": g.Egress != nil, "states": states})
 }
 
 func (g *Gateway) storageError(w http.ResponseWriter, err error) {
@@ -240,7 +248,7 @@ func (g *Gateway) adminCreateBudget(w http.ResponseWriter, r *http.Request) {
 		g.storageError(w, err)
 		return
 	}
-	g.budgets.reset()
+	g.resetBudgets(r.Context())
 	writeJSON(w, 201, budgetView{Budget: b})
 }
 
@@ -254,6 +262,6 @@ func (g *Gateway) adminDeleteBudget(w http.ResponseWriter, r *http.Request) {
 		g.storageError(w, err)
 		return
 	}
-	g.budgets.reset()
+	g.resetBudgets(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }

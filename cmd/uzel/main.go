@@ -17,6 +17,8 @@ import (
 	"github.com/miroslavrov/uzel/internal/config"
 	"github.com/miroslavrov/uzel/internal/detect"
 	"github.com/miroslavrov/uzel/internal/gateway"
+	"github.com/miroslavrov/uzel/internal/journal"
+	"github.com/miroslavrov/uzel/internal/limits"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/store"
 )
@@ -71,12 +73,46 @@ func run(path string, log *slog.Logger) error {
 		return err
 	}
 	gw := gateway.New(st, ch, reg, cfg.AdminToken, cfg.Mode, log)
-	gw.WebDir = cfg.WebDir
+	gw.WebDir, gw.MetricsToken = cfg.WebDir, cfg.MetricsToken
+	gw.Configure(cfg.Resilience)
 	if cfg.EgressURL != "" {
 		if err := gw.UseEgress(cfg.EgressURL); err != nil {
 			return err
 		}
 	}
+	if cfg.RedisURL != "" {
+		rd, err := limits.OpenRedis(ctx, cfg.RedisURL, 3*time.Second, log)
+		if err != nil {
+			return fmt.Errorf("redis: %w", err)
+		}
+		defer rd.Close()
+		rd.OnError = gw.Metrics.RedisErrors.Inc
+		gw.Limiter, gw.Spend = rd, rd
+		// Без Redis шлюз работает, но предел запросов считается отдельно в каждом экземпляре.
+		gw.AddCheck(gateway.Check{Name: "redis", Ping: rd.Ping})
+	} else {
+		log.Warn("UZEL_REDIS_URL не задана: счётчики ограничений хранятся в памяти, запускать можно только один экземпляр")
+	}
+
+	// Журнал пишется через очередь. Она закрывается после остановки сервера,
+	// когда все запросы завершены, и до закрытия хранилища.
+	count := func(result string) func(int) {
+		return func(n int) { gw.Metrics.Journal.WithLabelValues(result).Add(float64(n)) }
+	}
+	jr := journal.New(st, cfg.Journal, log, journal.Events{
+		Written: count("written"), Lost: count("lost"),
+		Direct: func() { count("direct")(1) }, Retry: func() { count("retry")(1) },
+	})
+	gw.Journal = jr
+	gw.Metrics.QueueDepth(jr.Len)
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := jr.Close(flush); err != nil {
+			log.Error("журнал: очередь не записана до конца", "err", err)
+		}
+	}()
+
 	if cfg.Detector.Enabled {
 		m, ok := reg.Get(cfg.Detector.Model)
 		if !ok || m.Zone != models.ZoneLocal {
@@ -102,16 +138,34 @@ func run(path string, log *slog.Logger) error {
 		return err
 	}
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go gw.SyncPolicy(ctx, 2*time.Second)
+
+	srv := &http.Server{Addr: cfg.Listen, Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		// Остановка в три шага: экземпляр снимает готовность и ждёт, пока
+		// балансировщик перестанет слать ему запросы; затем перестаёт принимать
+		// соединения и даёт запросам в работе, включая потоковые, завершиться;
+		// по истечении срока оставшиеся соединения закрываются.
+		res := cfg.Resilience
+		log.Info("остановка: готовность снята", "drain_s", res.DrainS, "shutdown_s", res.ShutdownS)
+		gw.Drain()
+		time.Sleep(time.Duration(res.DrainS) * time.Second)
+		shut, cancel := context.WithTimeout(context.Background(), time.Duration(res.ShutdownS)*time.Second)
 		defer cancel()
-		srv.Shutdown(shut)
+		if err := srv.Shutdown(shut); err != nil {
+			log.Warn("остановка: не все запросы успели завершиться, соединения закрыты", "err", err)
+			srv.Close()
+		}
 	}()
-	log.Info("шлюз запущен", "listen", cfg.Listen, "mode", cfg.Mode, "models", len(set), "policy", pol.Version, "detector", cfg.Detector.Enabled, "egress", cfg.EgressURL != "")
+	log.Info("шлюз запущен", "listen", cfg.Listen, "mode", cfg.Mode, "models", len(set), "policy", pol.Version,
+		"detector", cfg.Detector.Enabled, "egress", cfg.EgressURL != "", "redis", cfg.RedisURL != "")
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-stopped
+	log.Info("шлюз остановлен")
 	return nil
 }

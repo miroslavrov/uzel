@@ -1,0 +1,10 @@
+# Сбор показателей с экземпляров шлюза.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: uzel
+    authorization:
+      credentials: metrics-dev-token
+    static_configs:
+      - targets: ["gateway-1:8080", "gateway-2:8080"]
