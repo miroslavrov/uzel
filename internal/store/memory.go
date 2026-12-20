@@ -17,6 +17,10 @@ type Memory struct {
 	policies []PolicyVersion
 	budgets  []Budget
 	accounts *memAccounts
+	// Оповещения и ведение фоновых работ (analytics_memory.go).
+	rules  []AlertRule
+	alerts []AlertEvent
+	leads  map[string]bool
 }
 
 // NewMemory создаёт пустое хранилище в памяти.
