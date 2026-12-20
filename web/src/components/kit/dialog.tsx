@@ -26,7 +26,18 @@ export function Dialog({ open, onOpenChange, title, description, children, wide 
           <RD.Portal forceMount>
             <RD.Overlay asChild forceMount>
               <motion.div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-                <RD.Content asChild forceMount>
+                <RD.Content
+                  asChild
+                  forceMount
+                  onOpenAutoFocus={(e) => {
+                    // Фокус ставится в первое поле ввода, а не на кнопку закрытия.
+                    const field = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])");
+                    if (field) {
+                      e.preventDefault();
+                      field.focus();
+                    }
+                  }}
+                >
                   <motion.div
                     className={cn("flex max-h-[92dvh] w-full flex-col bg-card shadow-l4 outline-none max-sm:rounded-t-2xl max-sm:pb-[env(safe-area-inset-bottom)] sm:rounded-xl sm:border sm:border-border", wide ? "sm:max-w-[640px]" : "sm:max-w-[460px]")}
                     initial={{ opacity: 0, y: 24, scale: 0.98 }}

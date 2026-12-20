@@ -1,5 +1,6 @@
 import * as RP from "@radix-ui/react-popover";
 import { Command } from "cmdk";
+import { wordFilter } from "./command";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
@@ -49,7 +50,7 @@ export function Combobox({ value, onChange, options, placeholder = "Выбери
       </RP.Trigger>
       <RP.Portal>
         <RP.Content align="start" sideOffset={4} collisionPadding={8} className={cn(popClass, "w-[var(--radix-popover-trigger-width)] min-w-[220px] overflow-hidden")}>
-          <Command loop>
+          <Command loop filter={wordFilter}>
             <Command.Input value={query} onValueChange={setQuery} placeholder={searchPlaceholder} className="h-9 w-full border-b border-border bg-transparent px-3 text-13 outline-none placeholder:text-disabled touch:h-11 touch:text-[16px]" />
             <Command.List className="max-h-[240px] overflow-y-auto p-1">
               {!custom && <Command.Empty className="px-2 py-4 text-center text-13 text-muted-foreground">{emptyText}</Command.Empty>}

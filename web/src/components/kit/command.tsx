@@ -17,6 +17,12 @@ export interface CommandGroup {
   items: CommandItem[];
 }
 
+// wordFilter — поиск по вхождению каждого слова запроса, без нечёткого совпадения по отдельным буквам.
+export function wordFilter(value: string, search: string, keywords?: string[]) {
+  const hay = (keywords?.length ? keywords.join(" ") : value).toLowerCase();
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w)) ? 1 : 0;
+}
+
 // CommandPalette — палитра команд: окно с поиском по действиям и объектам.
 // Открытием управляет родитель (обычно по Ctrl+K, см. useHotkey).
 export function CommandPalette({ open, onOpenChange, groups, placeholder = "Поиск…", loading }: { open: boolean; onOpenChange: (v: boolean) => void; groups: CommandGroup[]; placeholder?: string; loading?: boolean }) {
@@ -26,6 +32,7 @@ export function CommandPalette({ open, onOpenChange, groups, placeholder = "По
       onOpenChange={onOpenChange}
       label="Палитра команд"
       loop
+      filter={wordFilter}
       overlayClassName="fade-in fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]"
       contentClassName="dialog-pop wax fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 overflow-hidden rounded-xl outline-none"
     >
