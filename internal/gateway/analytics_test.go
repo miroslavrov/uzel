@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +29,8 @@ func (e *env) chatWith(t *testing.T, headers map[string]string, body string) *ht
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ответ дочитывается: запись журнала потокового запроса появляется после его конца.
+	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	return resp
 }

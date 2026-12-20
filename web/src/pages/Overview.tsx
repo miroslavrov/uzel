@@ -1,22 +1,54 @@
-import { Activity, Coins, Hash, RefreshCw, ShieldCheck } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Button, Card, Empty, ErrorNote, Loading, Page, Section, Tabs } from "../components/ui";
-import { api, type Day, type Decision, type Group, type Stats } from "../lib/api";
-import { classes, classLabel, decisionLabel, decisions } from "../lib/labels";
-import { useData } from "../lib/useData";
-import { cn, fmtDay, num, percent, plural, rub, short } from "../lib/utils";
-
-const periods = [
-  { value: "7", label: "7 дней" },
-  { value: "30", label: "30 дней" },
-  { value: "90", label: "90 дней" },
-];
-
-const color: Record<Decision, string> = { external: "var(--external)", mask: "var(--mask)", local: "var(--local)", block: "var(--block)" };
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Activity, ArrowRight, Bell, Coins, RefreshCw, ShieldCheck, Timer } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { ChartCard, ChartEmpty } from "../components/charts/Card";
+import { BarList, Donut } from "../components/charts/Parts";
+import { groupLabel, metricRows, TimeChart } from "../components/charts/TimeChart";
+import { decisionColor, fmt } from "../components/charts/theme";
+import { Button, Empty, ErrorNote, Page, Pill, Segmented } from "../components/ui";
+import { api } from "../lib/api";
+import { decisionLabel, decisions } from "../lib/labels";
+import { useSession } from "../lib/session";
+import { cn } from "../lib/utils";
+import { EventRow } from "./analytics/Alerts";
+import { analyticsApi, type Filter, type GroupBy, type Metrics, type Series } from "./analytics/api";
+import { range, stepFor, usePeriod } from "./analytics/period";
+import { Kpi, useJournalLink, useParam, useSeries } from "./analytics/shared";
+import { PeriodPicker, QueryBoundary, Skeleton } from "./analytics/ui";
 
 export function Overview() {
-  const [days, setDays] = useState("30");
-  const { data, error, loading, reload } = useData(() => api.stats(Number(days)), [days]);
+  return (
+    <QueryBoundary>
+      <OverviewPage />
+    </QueryBoundary>
+  );
+}
+
+const decisionMetric = { external: (m: Metrics) => m.external, mask: (m: Metrics) => m.masked, local: (m: Metrics) => m.local, block: (m: Metrics) => m.blocked };
+
+function spark(s: Series | undefined, pick: (m: Metrics) => number) {
+  return metricRows(s, { v: pick }).map((r) => Number(r.v));
+}
+
+function OverviewPage() {
+  const { period, setPeriod } = usePeriod("30d");
+  const { can } = useSession();
+  const qc = useQueryClient();
+  const filter: Filter = useMemo(() => range(period), [period]);
+  const step = stepFor(period);
+  const total = useSeries({ ...filter, step, compare: true });
+  const open = useJournalLink(filter);
+  const [chart, setChart] = useParam("chart", "requests");
+  const [top, setTop] = useParam("top", "team");
+  const tops = useSeries({ ...filter, group: top as GroupBy, order: "cost", top: 6 });
+  const byModel = useSeries({ ...filter, group: "model", order: "requests", top: 30 });
+
+  const s = total.data;
+  const t = s?.total;
+  const p = s?.previous?.total;
+  const kept = (m?: Metrics) => (m && m.requests ? (m.masked + m.local + m.blocked) / m.requests : 0);
+  const search = `?${new URLSearchParams(filter as Record<string, string>)}`;
 
   return (
     <Page
@@ -25,197 +57,174 @@ export function Overview() {
       description="Сколько запросов прошло через шлюз, какие решения он принял и во что обошлись модели."
       actions={
         <>
-          <Tabs value={days} onChange={setDays} items={periods} />
-          <Button variant="outline" size="icon" aria-label="Обновить" onClick={reload}>
-            <RefreshCw className={cn(loading && "animate-spin")} />
+          <PeriodPicker period={period} onChange={setPeriod} />
+          <Button variant="outline" size="icon" aria-label="Обновить" onClick={() => qc.invalidateQueries()}>
+            <RefreshCw className={cn(total.isFetching && "animate-spin")} />
           </Button>
         </>
       }
     >
-      <ErrorNote>{error}</ErrorNote>
-      {!data ? !error && <Loading /> : <Content stats={data} />}
+      <div className="space-y-3">
+        <ErrorNote>{total.error instanceof Error ? total.error.message : ""}</ErrorNote>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Kpi index={0} icon={<Activity />} label="Запросы" value={fmt.short(t?.requests ?? 0)} now={t?.requests} before={p?.requests} hint={`${fmt.short((t?.tokens_in ?? 0) + (t?.tokens_out ?? 0))} токенов`} spark={spark(s, (m) => m.requests)} loading={total.isLoading} onClick={() => open()} />
+          <Kpi index={1} icon={<Coins />} label="Расходы" value={fmt.rub(t?.cost ?? 0)} now={t?.cost} before={p?.cost} good="down" hint="на внешние модели" spark={spark(s, (m) => m.cost)} color="var(--waiting)" loading={total.isLoading} />
+          <Kpi index={2} icon={<ShieldCheck />} label="Защищено" value={fmt.pct(kept(t))} now={kept(t)} before={p && kept(p)} hint={`заблокировано ${fmt.count(t?.blocked ?? 0)}, с маской ${fmt.count(t?.masked ?? 0)}`} spark={spark(s, kept)} color="var(--local)" loading={total.isLoading} />
+          <Kpi index={3} icon={<Timer />} label="Задержка p95" value={fmt.ms(t?.p95 ?? 0)} now={t?.p95} before={p?.p95} good="down" hint={`сбоев ${fmt.pct(t?.error_rate ?? 0)}`} spark={spark(s, (m) => m.p95)} color="var(--mask)" loading={total.isLoading} onClick={() => open({ status: "5xx" })} />
+        </div>
+
+        {t && t.requests === 0 && !p?.requests ? (
+          <div className="rounded-xl border border-border bg-card">
+            <Empty icon={<Activity />} title="Запросов за период нет" hint="Выпустите ключ в разделе «Ключи» и направьте инструмент на адрес шлюза — здесь появится статистика." />
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-3 lg:grid-cols-3">
+              <ChartCard
+                index={4}
+                className="lg:col-span-2"
+                title={chart === "cost" ? "Расходы по времени" : "Запросы по времени"}
+                hint="Пунктир — прошлый период. Нажатие на точку открывает журнал."
+                actions={
+                  <Segmented
+                    label="Показатель"
+                    value={chart}
+                    onChange={setChart}
+                    items={[
+                      { value: "requests", label: "Запросы" },
+                      { value: "cost", label: "Расходы" },
+                    ]}
+                  />
+                }
+              >
+                {total.isLoading ? (
+                  <Skeleton className="h-[270px]" />
+                ) : chart === "cost" ? (
+                  <TimeChart key="cost" rows={metricRows(s, { cost: (m) => m.cost })} previous={s?.previous && metricRows(s.previous, { cost: (m) => m.cost })} lines={[{ key: "cost", label: "Расходы", color: "var(--waiting)" }]} step={step} format={fmt.rub} axisFormat={fmt.rubAxis} onPick={(t) => open({}, { t, step })} />
+                ) : (
+                  <TimeChart key="req" kind="bar" stacked rows={metricRows(s, decisionMetric)} lines={decisions.map((d) => ({ key: d, label: decisionLabel[d], color: decisionColor[d] }))} step={step} format={fmt.count} axisFormat={fmt.short} onPick={(t, key) => open(key ? { decision: key } : {}, { t, step })} />
+                )}
+              </ChartCard>
+              <ChartCard index={5} title="Решения шлюза" hint="Куда направлены запросы после проверки">
+                {total.isLoading ? <Skeleton className="h-[200px]" /> : <Donut centerLabel="запросов" format={fmt.short} slices={decisions.map((d) => ({ key: d, label: decisionLabel[d], value: t ? decisionMetric[d](t) : 0, color: decisionColor[d] }))} onPick={(k) => open({ decision: k })} />}
+              </ChartCard>
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-3">
+              <ChartCard
+                index={6}
+                title="Первые по расходам"
+                actions={
+                  <Segmented
+                    label="Разрез"
+                    value={top}
+                    onChange={setTop}
+                    items={[
+                      { value: "team", label: "Команды" },
+                      { value: "key", label: "Ключи" },
+                      { value: "model", label: "Модели" },
+                    ]}
+                  />
+                }
+              >
+                {tops.isLoading ? (
+                  <Skeleton className="h-[200px]" />
+                ) : (
+                  <BarList
+                    key={top}
+                    format={fmt.rub}
+                    color="var(--waiting)"
+                    empty="Расходов за период не было"
+                    rows={(tops.data?.groups ?? []).map((g) => ({ key: g.key, label: groupLabel(g.key, g.label), value: g.cost, hint: `${fmt.short(g.requests)} запр.` }))}
+                    onPick={(k) => open({ [top === "key" ? "key_id" : top]: k })}
+                  />
+                )}
+                <More to={`/analytics${search}&tab=spend&by=${top}`}>Все расходы</More>
+              </ChartCard>
+              <ModelsCard index={7} series={byModel.data} />
+              {can("alerts.read") ? <AlertsCard index={8} /> : <div />}
+            </div>
+          </>
+        )}
+      </div>
     </Page>
   );
 }
 
-function Content({ stats }: { stats: Stats }) {
-  const total = stats.total.requests;
-  const kept = (stats.decisions.local ?? 0) + (stats.decisions.block ?? 0) + (stats.decisions.mask ?? 0);
+function More({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi icon={<Activity />} label="Запросы" value={short(total)} hint={`${num(total)} ${plural(total, "запрос", "запроса", "запросов")} за период`} />
-        <Kpi icon={<ShieldCheck />} label="Защищено" value={percent(kept, total)} hint={`${num(kept)} не ушло наружу в исходном виде`} tone="var(--local)" />
-        <Kpi icon={<Coins />} label="Расходы" value={rub(stats.total.cost)} hint="на внешние модели" />
-        <Kpi icon={<Hash />} label="Токены" value={short(stats.total.tokens_in + stats.total.tokens_out)} hint={`${short(stats.total.tokens_in)} на входе, ${short(stats.total.tokens_out)} на выходе`} />
-      </div>
+    <Link to={to} className="mt-3 inline-flex items-center gap-1 text-12 text-muted-foreground hover:text-foreground">
+      {children}
+      <ArrowRight className="size-3" />
+    </Link>
+  );
+}
 
-      {total === 0 ? (
-        <Card>
-          <Empty icon={<Activity />} title="Запросов пока нет" hint="Выпустите ключ в разделе «Ключи» и направьте инструмент на адрес шлюза — здесь появится статистика." />
-        </Card>
+const stateView = {
+  closed: { label: "работает", color: "var(--local)" },
+  half_open: { label: "проверяется", color: "var(--waiting)" },
+  open: { label: "отключена", color: "var(--block)" },
+} as const;
+
+// ModelsCard — состояние моделей: предохранитель сейчас и показатели за период.
+function ModelsCard({ index, series }: { index: number; series?: Series }) {
+  const { can } = useSession();
+  const q = useQuery({ queryKey: ["models"], queryFn: api.models, refetchInterval: 30_000, enabled: can("models.read") });
+  const stats = new Map((series?.groups ?? []).map((g) => [g.key, g]));
+  const models = q.data?.models ?? [];
+  return (
+    <ChartCard index={index} title="Состояние моделей" hint="Сейчас и за выбранный период" flush>
+      {q.isLoading ? (
+        <Skeleton className="m-4 h-[200px]" />
+      ) : models.length === 0 ? (
+        <ChartEmpty height={160}>Модели не настроены</ChartEmpty>
       ) : (
-        <>
-          <div className="grid gap-3 lg:grid-cols-3">
-            <Card className="p-4 lg:col-span-2">
-              <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <h2 className="mr-auto text-14 font-medium">Решения по дням</h2>
-                {decisions.map((d) => (
-                  <span key={d} className="flex items-center gap-1.5 text-12 text-muted-foreground">
-                    <span className="size-2 rounded-sm" style={{ background: color[d] }} />
-                    {decisionLabel[d]}
+        <div className="max-h-[300px] divide-y divide-border-soft overflow-y-auto pb-1 pt-2">
+          {models.map((m) => {
+            const st = m.disabled ? { label: "выключена", color: "var(--disabled)" } : stateView[q.data?.states?.[m.id] ?? "closed"];
+            const g = stats.get(m.id);
+            return (
+              <Link key={m.id} to="/models" className="flex items-center gap-3 px-4 py-2 text-13 transition-colors hover:bg-accent/60">
+                <span className={cn("size-2 shrink-0 rounded-full", st.label === "работает" && "pulse-dot")} style={{ background: st.color }} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{m.id}</span>
+                  <span className="block truncate text-12 text-muted-foreground">
+                    {st.label} · {m.zone === "local" ? "локальная зона" : "внешняя зона"}
                   </span>
-                ))}
-              </div>
-              <DaysChart days={stats.days} />
-            </Card>
-            <Card className="p-4">
-              <h2 className="mb-4 text-14 font-medium">Что нашла проверка</h2>
-              <Classes stats={stats} />
-            </Card>
-          </div>
-          <Breakdown stats={stats} />
-        </>
+                </span>
+                <span className="shrink-0 text-right text-12 tabular-nums text-muted-foreground">
+                  <span className="block text-foreground">{g ? fmt.ms(g.p95) : "—"}</span>
+                  <span className={cn("block", g && g.error_rate > 0.05 && "text-block")}>{g ? `сбоев ${fmt.pct(g.error_rate)}` : "нет запросов"}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
       )}
-    </>
+    </ChartCard>
   );
 }
 
-function Kpi({ icon, label, value, hint, tone }: { icon: ReactNode; label: string; value: string; hint: string; tone?: string }) {
+function AlertsCard({ index }: { index: number }) {
+  const q = useQuery({ queryKey: ["alert-events", "latest"], queryFn: () => analyticsApi.events("", "", 5), refetchInterval: 60_000 });
+  const rows = q.data?.items ?? [];
   return (
-    <Card className="min-w-0 p-4">
-      <div className="flex items-center gap-1.5 text-12 text-muted-foreground [&_svg]:size-3.5">
-        {icon}
-        {label}
-      </div>
-      <div className="mt-2 truncate text-24 font-medium tabular-nums" style={tone ? { color: tone } : undefined}>
-        {value}
-      </div>
-      <div className="mt-0.5 text-12 text-muted-foreground">{hint}</div>
-    </Card>
-  );
-}
-
-function DaysChart({ days }: { days: Day[] }) {
-  const [active, setActive] = useState<number | null>(null);
-  const max = Math.max(1, ...days.map((d) => d.requests));
-  const shown = active !== null ? days[active] : null;
-  const step = Math.ceil(days.length / 6);
-  return (
-    <div>
-      <div className="flex h-5 items-center gap-3 text-12 text-muted-foreground">
-        {shown ? (
-          <>
-            <span className="font-medium text-foreground">{fmtDay(shown.date)}</span>
-            <span>
-              {num(shown.requests)} {plural(shown.requests, "запрос", "запроса", "запросов")}
-            </span>
-            <span className="hidden sm:inline">{rub(shown.cost)}</span>
-          </>
-        ) : (
-          <span>Наведите на столбец, чтобы увидеть день</span>
-        )}
-      </div>
-      <div className="mt-2 flex h-44 items-end gap-px sm:gap-0.5" onMouseLeave={() => setActive(null)}>
-        {days.map((d, i) => (
-          <button
-            key={d.date}
-            type="button"
-            aria-label={`${fmtDay(d.date)}: ${d.requests}`}
-            onMouseEnter={() => setActive(i)}
-            onFocus={() => setActive(i)}
-            onClick={() => setActive(i)}
-            className={cn("group flex h-full min-w-0 flex-1 flex-col justify-end rounded-sm outline-none", active === i && "bg-accent")}
-          >
-            <div className="flex w-full flex-col-reverse overflow-hidden rounded-[3px]" style={{ height: `${(d.requests / max) * 100}%`, minHeight: d.requests ? 3 : 0 }}>
-              {decisions.map((k) => (d[k] ? <div key={k} style={{ flexGrow: d[k], background: color[k] }} /> : null))}
-            </div>
-            {!d.requests && <div className="h-px w-full bg-border" />}
-          </button>
-        ))}
-      </div>
-      <div className="mt-1.5 flex gap-px text-11 text-muted-foreground sm:gap-0.5">
-        {days.map((d, i) => (
-          <span key={d.date} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
-            {i % step === 0 ? fmtDay(d.date) : ""}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Classes({ stats }: { stats: Stats }) {
-  const total = stats.total.requests;
-  const found = classes.filter((c) => stats.classes[c]);
-  if (!found.length) return <p className="text-13 text-muted-foreground">За период чувствительных данных в запросах не найдено.</p>;
-  return (
-    <div className="space-y-3.5">
-      {classes.map((c) => {
-        const n = stats.classes[c] ?? 0;
-        return (
-          <div key={c}>
-            <div className="mb-1.5 flex items-baseline gap-2 text-13">
-              <span className="min-w-0 flex-1 truncate">{classLabel[c]}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {num(n)} · {percent(n, total)}
-              </span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-accent">
-              <div className="h-full rounded-full bg-waiting" style={{ width: `${total ? (n / total) * 100 : 0}%` }} />
-            </div>
-          </div>
-        );
-      })}
-      <p className="pt-1 text-12 text-muted-foreground">Доля запросов, в которых встретился класс данных.</p>
-    </div>
-  );
-}
-
-type Dim = "models" | "keys" | "owners" | "teams" | "projects";
-const dims: { value: Dim; label: string }[] = [
-  { value: "models", label: "Модели" },
-  { value: "keys", label: "Ключи" },
-  { value: "owners", label: "Владельцы" },
-  { value: "teams", label: "Команды" },
-  { value: "projects", label: "Проекты" },
-];
-
-function Breakdown({ stats }: { stats: Stats }) {
-  const [dim, setDim] = useState<Dim>("models");
-  const rows: Group[] = stats[dim];
-  const maxCost = Math.max(...rows.map((r) => r.cost), 0);
-  const maxReq = Math.max(...rows.map((r) => r.requests), 1);
-  return (
-    <Section title="Потребление" actions={<Tabs value={dim} onChange={setDim} items={dims} className="max-w-full flex-wrap" />}>
-      <Card className="overflow-hidden">
-        {rows.length === 0 ? (
-          <Empty icon={<Hash />} title="Нет данных" hint="У ключей не заполнено это поле, поэтому разрез пуст." />
-        ) : (
-          <div className="divide-y divide-border">
-            <div className="hidden grid-cols-[minmax(0,1fr)_90px_120px_110px] gap-4 px-4 py-2 text-12 text-muted-foreground sm:grid">
-              <span>Название</span>
-              <span className="text-right">Запросы</span>
-              <span className="text-right">Токены</span>
-              <span className="text-right">Расходы</span>
-            </div>
-            {rows.map((r) => (
-              <div key={r.name} className="relative px-4 py-2.5">
-                <div className="absolute inset-y-0 left-0 bg-brand-tint" style={{ width: `${maxCost > 0 ? (r.cost / maxCost) * 100 : (r.requests / maxReq) * 100}%` }} />
-                <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_90px_120px_110px]">
-                  <span className="truncate text-13 font-medium">{r.name}</span>
-                  <span className="text-right text-13 tabular-nums sm:order-last">{rub(r.cost)}</span>
-                  <span className="text-12 tabular-nums text-muted-foreground sm:text-right sm:text-13 sm:text-foreground">
-                    {num(r.requests)}
-                    <span className="sm:hidden"> {plural(r.requests, "запрос", "запроса", "запросов")}</span>
-                  </span>
-                  <span className="text-right text-12 tabular-nums text-muted-foreground sm:text-13">{short(r.tokens_in + r.tokens_out)}<span className="sm:hidden"> токенов</span></span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-    </Section>
+    <ChartCard index={index} title="Последние оповещения" actions={rows.length > 0 && <Pill tone="orange">{rows.length}</Pill>}>
+      {q.isLoading ? (
+        <Skeleton className="h-[200px]" />
+      ) : rows.length === 0 ? (
+        <div className="flex h-[160px] flex-col items-center justify-center gap-2 text-13 text-muted-foreground">
+          <Bell className="size-5" />
+          Правила не срабатывали
+        </div>
+      ) : (
+        <div className="-my-2 divide-y divide-border-soft">
+          {rows.map((e, i) => (
+            <EventRow key={e.id} e={e} index={i} compact />
+          ))}
+        </div>
+      )}
+      <More to="/alerts?tab=history">Все оповещения</More>
+    </ChartCard>
   );
 }

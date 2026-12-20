@@ -13,6 +13,8 @@ import { Overview } from "./pages/Overview";
 import { Playground } from "./pages/Playground";
 import { PolicyPage } from "./pages/Policy";
 import { Audit, Users } from "./pages/Users";
+import { Alerts } from "./pages/analytics/Alerts";
+import { Analytics } from "./pages/analytics/Analytics";
 
 type State = { state: "checking" } | { state: "out" } | { state: "in"; session: Session };
 
@@ -47,6 +49,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/journal" element={<Journal />} />
+          {s.session.permissions.includes("analytics.read") && <Route path="/analytics" element={<Analytics />} />}
+          {s.session.permissions.includes("alerts.read") && <Route path="/alerts" element={<Alerts />} />}
           <Route path="/keys" element={<Keys />} />
           <Route path="/budgets" element={<Budgets />} />
           <Route path="/policy" element={<PolicyPage />} />
