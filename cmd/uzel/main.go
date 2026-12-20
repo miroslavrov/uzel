@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/analytics"
 	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/catalog"
 	"github.com/miroslavrov/uzel/internal/check"
@@ -161,6 +162,9 @@ func run(path string, log *slog.Logger) error {
 		return err
 	}
 
+	// Свёртку журнала и оповещения ведёт один экземпляр; остальные ждут своей очереди.
+	gw.Analytics = analytics.New(st, log, cfg.Alerts, gw.WebhookClient)
+	go gw.Analytics.Run(ctx)
 	go gw.SyncPolicy(ctx, 2*time.Second)
 	go gw.SyncSettings(ctx, 2*time.Second)
 

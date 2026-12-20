@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/analytics"
 	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/breaker"
 	"github.com/miroslavrov/uzel/internal/catalog"
@@ -61,6 +62,8 @@ type Gateway struct {
 	MetricsToken string
 	// Journal — очередь записи журнала. Если не задана, запись идёт напрямую в хранилище.
 	Journal *journal.Journal
+	// Analytics — фоновая аналитика и оповещения (analytics.go).
+	Analytics *analytics.Engine
 
 	rt        atomic.Pointer[runtime]
 	settings  settingsState
@@ -142,6 +145,7 @@ func (g *Gateway) Handler() http.Handler {
 	} {
 		mux.HandleFunc(route, g.allow(h.perm, h.fn))
 	}
+	g.analyticsRoutes(mux)
 	mux.HandleFunc("POST /admin/api/auth/login", g.authLogin)
 	mux.HandleFunc("POST /admin/api/auth/refresh", g.authRefresh)
 	mux.HandleFunc("POST /admin/api/auth/logout", g.authLogout)
