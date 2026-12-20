@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 export interface TabItem<T extends string = string> {
   value: T;
   label: ReactNode;
+  icon?: ReactNode;
   // content — содержимое вкладки. Можно не задавать и показывать его самостоятельно по value.
   content?: ReactNode;
 }
@@ -19,7 +20,10 @@ export function Tabs<T extends string = string>({ value, onChange, items, classN
         {items.map((i) => (
           <RT.Trigger key={i.value} value={i.value} className="relative inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-13 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-[state=active]:font-medium data-[state=active]:text-foreground touch:h-9 touch:px-3">
             {value === i.value && <motion.span layoutId={id} className="absolute inset-0 rounded-md bg-card shadow-l1" transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }} />}
-            <span className="relative">{i.label}</span>
+            <span className="relative inline-flex items-center gap-1.5">
+              {i.icon}
+              {i.label}
+            </span>
           </RT.Trigger>
         ))}
       </RT.List>

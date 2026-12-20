@@ -2,7 +2,8 @@ import "@fontsource-variable/inter";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { MotionRoot, Toaster } from "./components/kit";
+import { MotionRoot } from "./components/kit/motion";
+import { Toaster } from "./components/kit/toast";
 import "./index.css";
 
 // Главная страница открыта всем, панель живёт на /app. Они загружаются
