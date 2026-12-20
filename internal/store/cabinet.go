@@ -21,7 +21,8 @@ type Profile struct {
 	TOTPStep int64 `json:"-"`
 	// BackupCodes — хеши неиспользованных резервных кодов.
 	BackupCodes []string `json:"-"`
-	// Models — модели, разрешённые сотруднику. Пустой список — все.
+	// Models — модели, разрешённые сотруднику. Пустой список — ни одной:
+	// доступ открывает приглашающий или одобренная заявка.
 	Models []string `json:"models"`
 	// MaxRPM — наибольший предел запросов в минуту для ключа сотрудника; 0 — без ограничения.
 	MaxRPM int `json:"max_rpm"`
@@ -32,9 +33,6 @@ type Profile struct {
 
 // Allows сообщает, разрешена ли сотруднику модель.
 func (p Profile) Allows(model string) bool {
-	if len(p.Models) == 0 {
-		return true
-	}
 	for _, m := range p.Models {
 		if m == model {
 			return true

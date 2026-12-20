@@ -192,6 +192,9 @@ func (g *Gateway) protectionView(ctx context.Context) map[string]any {
 }
 
 func (g *Gateway) protectionGet(w http.ResponseWriter, r *http.Request) {
+	// Страница настроек читает хранилище напрямую: изменения, сохранённые
+	// через другой экземпляр шлюза, видны сразу.
+	g.cab.protection.Store(nil)
 	writeJSON(w, 200, g.protectionView(r.Context()))
 }
 

@@ -7,7 +7,6 @@ import { SessionProvider } from "./lib/session";
 import { Budgets } from "./pages/Budgets";
 import { Journal } from "./pages/Journal";
 import { Keys } from "./pages/Keys";
-import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { Playground } from "./pages/Playground";
@@ -15,6 +14,8 @@ import { PolicyPage } from "./pages/Policy";
 import { Audit, Users } from "./pages/Users";
 import { Alerts } from "./pages/analytics/Alerts";
 import { Analytics } from "./pages/analytics/Analytics";
+import { CabinetGate, cabinetRoutes } from "./pages/cabinet/routes";
+import { Invite, inviteToken, SignIn } from "./pages/cabinet/SignIn";
 
 type State = { state: "checking" } | { state: "out" } | { state: "in"; session: Session };
 
@@ -29,6 +30,8 @@ export function App() {
     auth.refresh().then((session) => setS(session ? { state: "in", session } : { state: "out" }));
   }, []);
 
+  // Одноразовая ссылка приглашения открывается без входа.
+  if (inviteToken()) return <Invite />;
   if (s.state === "checking") {
     return (
       <div className="flex h-full items-center justify-center">
@@ -37,7 +40,7 @@ export function App() {
     );
   }
   if (s.state === "out") {
-    return <Login onLogin={(session) => setS({ state: "in", session })} />;
+    return <SignIn onLogin={(session) => setS({ state: "in", session })} />;
   }
   const logout = async () => {
     await auth.logout();
@@ -46,7 +49,9 @@ export function App() {
   return (
     <SessionProvider value={s.session}>
       <Shell onLogout={logout}>
+        <CabinetGate>
         <Routes>
+          {cabinetRoutes(s.session)}
           <Route path="/" element={<Overview />} />
           <Route path="/journal" element={<Journal />} />
           {s.session.permissions.includes("analytics.read") && <Route path="/analytics" element={<Analytics />} />}
@@ -60,6 +65,7 @@ export function App() {
           {s.session.permissions.includes("audit.read") && <Route path="/audit" element={<Audit />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </CabinetGate>
       </Shell>
     </SessionProvider>
   );

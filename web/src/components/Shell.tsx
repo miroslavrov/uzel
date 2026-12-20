@@ -6,6 +6,8 @@ import { api } from "../lib/api";
 import type { Key, Permission, User } from "../lib/api";
 import { roleLabel, useSession } from "../lib/session";
 import { Button, CommandPalette, Dialog, DialogFooter, ErrorNote, Field, Kbd, Menu, PageTransition, PasswordInput, Sheet, Tooltip, motion, rules, toast, useHotkey, useZodForm, z, type CommandGroup } from "./kit";
+import { NoticeBell } from "../pages/cabinet/Notices";
+import { extendNav } from "../pages/cabinet/routes";
 
 const nav = [
   { to: "/", label: "Обзор", icon: BarChart3, end: true },
@@ -30,6 +32,8 @@ const groups: { label: string; paths: string[] }[] = [
   { label: "Инфраструктура", paths: ["/models"] },
   { label: "Прочее", paths: [] },
 ];
+// Разделы личного кабинета, заявок и защиты ответов.
+extendNav(nav, groups);
 const groupOf = (to: string) => groups.find((g) => g.paths.includes(to)) ?? groups[groups.length - 1];
 
 export function Logo({ className }: { className?: string }) {
@@ -234,6 +238,7 @@ export function Shell({ onLogout, children }: { onLogout: () => void; children: 
             <Button variant="ghost" size="icon" aria-label="Поиск и команды" className="text-muted-foreground sm:hidden" onClick={() => setPalette(true)}>
               <Search />
             </Button>
+            <NoticeBell />
             <Tooltip content={theme.dark ? "Светлая тема" : "Тёмная тема"} side="bottom">
               <Button variant="ghost" size="icon" aria-label={theme.dark ? "Светлая тема" : "Тёмная тема"} className="text-muted-foreground hover:text-foreground" onClick={theme.toggle}>
                 <motion.span key={String(theme.dark)} initial={{ rotate: -60, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} transition={{ duration: 0.25 }} className="flex">
