@@ -122,7 +122,7 @@ func TestRevokeIsImmediate(t *testing.T) {
 	if resp, _ := e.chat(t, "ext-1", "привет"); resp.StatusCode != 200 {
 		t.Fatalf("%d", resp.StatusCode)
 	}
-	if resp, _ := e.do(t, "DELETE", "/admin/api/keys/k1", "admin-token", ""); resp.StatusCode != 204 {
+	if resp, _ := e.do(t, "DELETE", "/admin/api/keys/k1", e.admin(t), ""); resp.StatusCode != 204 {
 		t.Fatalf("отзыв: %d", resp.StatusCode)
 	}
 	if resp, _ := e.chat(t, "ext-1", "привет"); resp.StatusCode != 401 {
@@ -149,7 +149,7 @@ func TestPolicySyncBetweenInstances(t *testing.T) {
 	if resp, _ := b.chat(t, "ext-1", text); resp.Header.Get("X-Uzel-Decision") != "external" {
 		t.Fatalf("до изменения политики: %s", resp.Header.Get("X-Uzel-Decision"))
 	}
-	resp, body := a.do(t, "PUT", "/admin/api/policy", "admin-token",
+	resp, body := a.do(t, "PUT", "/admin/api/policy", a.admin(t),
 		`{"local_model":"local-1","on_error":"local","actions":{"secret":"block","personal":"local","internal":"local","document":"local"},"dictionary":{"codenames":["Малахит"]}}`)
 	if resp.StatusCode != 200 {
 		t.Fatalf("%d %s", resp.StatusCode, body)

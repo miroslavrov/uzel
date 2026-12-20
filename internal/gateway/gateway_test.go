@@ -74,7 +74,7 @@ func setup(t *testing.T, opts ...func(*Gateway)) *env {
 	reg := &models.Registry{}
 	reg.Set(set)
 	ch, _ := check.New(policy.Default())
-	e.gw = New(e.st, ch, reg, "admin-token", "hybrid", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e.gw = New(e.st, ch, reg, "hybrid", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	p := policy.Default()
 	p.LocalModel = "local-1"
 	p.Dictionary.Codenames = []string{"Гранит"}
@@ -240,7 +240,7 @@ func TestKeys(t *testing.T) {
 	if resp, _ := e.do(t, "GET", "/admin/api/keys", e.secret, ""); resp.StatusCode != 401 {
 		t.Errorf("виртуальный ключ не должен открывать служебный API: %d", resp.StatusCode)
 	}
-	resp, out := e.do(t, "POST", "/admin/api/keys", "admin-token", `{"name":"только локальная","models":["local-1"]}`)
+	resp, out := e.do(t, "POST", "/admin/api/keys", e.admin(t), `{"name":"только локальная","models":["local-1"]}`)
 	if resp.StatusCode != 201 {
 		t.Fatalf("%d %s", resp.StatusCode, out)
 	}
@@ -259,7 +259,7 @@ func TestKeys(t *testing.T) {
 	if _, out := e.do(t, "GET", "/v1/models", created.Secret, ""); strings.Contains(out, "ext-1") || !strings.Contains(out, "local-1") {
 		t.Errorf("список моделей: %s", out)
 	}
-	if resp, _ := e.do(t, "DELETE", "/admin/api/keys/"+created.Key.ID, "admin-token", ""); resp.StatusCode != 204 {
+	if resp, _ := e.do(t, "DELETE", "/admin/api/keys/"+created.Key.ID, e.admin(t), ""); resp.StatusCode != 204 {
 		t.Errorf("отзыв: %d", resp.StatusCode)
 	}
 	if resp, _ := e.do(t, "GET", "/v1/models", created.Secret, ""); resp.StatusCode != 401 {
@@ -269,15 +269,15 @@ func TestKeys(t *testing.T) {
 
 func TestPolicyAPI(t *testing.T) {
 	e := setup(t)
-	resp, out := e.do(t, "PUT", "/admin/api/policy", "admin-token", `{"actions":{"secret":"block"},"on_error":"external"}`)
+	resp, out := e.do(t, "PUT", "/admin/api/policy", e.admin(t), `{"actions":{"secret":"block"},"on_error":"external"}`)
 	if resp.StatusCode != 400 {
 		t.Fatalf("политика с on_error=external должна отклоняться: %d %s", resp.StatusCode, out)
 	}
-	resp, out = e.do(t, "PUT", "/admin/api/policy", "admin-token", `{"local_model":"ext-1"}`)
+	resp, out = e.do(t, "PUT", "/admin/api/policy", e.admin(t), `{"local_model":"ext-1"}`)
 	if resp.StatusCode != 400 {
 		t.Fatalf("внешняя модель в роли локальной должна отклоняться: %d %s", resp.StatusCode, out)
 	}
-	resp, out = e.do(t, "PUT", "/admin/api/policy", "admin-token", `{"local_model":"local-1","actions":{"personal":"block"}}`)
+	resp, out = e.do(t, "PUT", "/admin/api/policy", e.admin(t), `{"local_model":"local-1","actions":{"personal":"block"}}`)
 	if resp.StatusCode != 200 || !strings.Contains(out, `"version":1`) {
 		t.Fatalf("%d %s", resp.StatusCode, out)
 	}

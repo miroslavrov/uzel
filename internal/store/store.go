@@ -202,6 +202,8 @@ type Store interface {
 	Stats(ctx context.Context, from, to time.Time) (Stats, error)
 
 	// Ping проверяет, что хранилище отвечает.
+	Accounts
+
 	Ping(ctx context.Context) error
 	Close()
 }

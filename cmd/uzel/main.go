@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/check"
 	"github.com/miroslavrov/uzel/internal/config"
 	"github.com/miroslavrov/uzel/internal/detect"
@@ -72,7 +73,17 @@ func run(path string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	gw := gateway.New(st, ch, reg, cfg.AdminToken, cfg.Mode, log)
+	gw := gateway.New(st, ch, reg, cfg.Mode, log)
+	if cfg.JWTSecret != "" {
+		if gw.Auth, err = auth.NewIssuer([]byte(cfg.JWTSecret)); err != nil {
+			return err
+		}
+	} else {
+		log.Warn("UZEL_JWT_SECRET не задана: ключ подписи токенов случайный, вход в панель сбросится при перезапуске и не работает на нескольких экземплярах")
+	}
+	if err := gw.EnsureAdmin(ctx, cfg.AdminLogin, cfg.AdminPassword); err != nil {
+		return err
+	}
 	gw.WebDir, gw.MetricsToken = cfg.WebDir, cfg.MetricsToken
 	gw.Configure(cfg.Resilience)
 	if cfg.EgressURL != "" {

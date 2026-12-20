@@ -4,9 +4,11 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/detect"
 	"github.com/miroslavrov/uzel/internal/gateway"
 	"github.com/miroslavrov/uzel/internal/journal"
@@ -37,8 +39,13 @@ type Config struct {
 	Journal journal.Config `yaml:"journal"`
 
 	DatabaseURL string `yaml:"-"`
-	AdminToken  string `yaml:"-"`
-	WebDir      string `yaml:"-"`
+	// AdminLogin и AdminPassword — учётная запись первого администратора.
+	// Создаётся при запуске, только если учётных записей ещё нет.
+	AdminLogin    string `yaml:"-"`
+	AdminPassword string `yaml:"-"`
+	// JWTSecret — ключ подписи токенов панели, общий для всех экземпляров.
+	JWTSecret string `yaml:"-"`
+	WebDir    string `yaml:"-"`
 	// RedisURL — адрес Redis с общими счётчиками ограничений. Нужен, когда
 	// экземпляров шлюза несколько; без него счётчики живут в памяти процесса.
 	RedisURL string `yaml:"-"`
@@ -79,9 +86,14 @@ func Load(path string) (*Config, error) {
 	c.RedisURL = os.Getenv("UZEL_REDIS_URL")
 	c.MetricsToken = os.Getenv("UZEL_METRICS_TOKEN")
 	c.Resilience.Defaults()
-	c.AdminToken = os.Getenv("UZEL_ADMIN_TOKEN")
-	if c.AdminToken == "" {
-		return nil, fmt.Errorf("не задана переменная UZEL_ADMIN_TOKEN")
+	c.AdminLogin = strings.ToLower(strings.TrimSpace(os.Getenv("UZEL_ADMIN_LOGIN")))
+	if c.AdminLogin == "" {
+		c.AdminLogin = "admin"
+	}
+	c.AdminPassword = os.Getenv("UZEL_ADMIN_PASSWORD")
+	c.JWTSecret = os.Getenv("UZEL_JWT_SECRET")
+	if c.JWTSecret != "" && len(c.JWTSecret) < auth.MinSecret {
+		return nil, fmt.Errorf("UZEL_JWT_SECRET: нужно не меньше %d знаков", auth.MinSecret)
 	}
 	for i := range c.Models {
 		if env := c.Models[i].APIKeyEnv; env != "" {

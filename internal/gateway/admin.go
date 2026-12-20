@@ -124,7 +124,7 @@ func (g *Gateway) adminPutPolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_policy", err.Error())
 		return
 	}
-	version, err := g.Store.SavePolicy(r.Context(), probe, "admin")
+	version, err := g.Store.SavePolicy(r.Context(), probe, actor(r).Login)
 	if err != nil {
 		g.ApplyPolicy(prev)
 		g.storageError(w, err)
@@ -157,10 +157,6 @@ func (g *Gateway) adminListModels(w http.ResponseWriter, _ *http.Request) {
 func (g *Gateway) storageError(w http.ResponseWriter, err error) {
 	g.Log.Error("хранилище", "err", err)
 	writeError(w, 503, "storage_unavailable", "хранилище недоступно")
-}
-
-func (g *Gateway) adminMe(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"role": "admin", "mode": g.Mode})
 }
 
 func (g *Gateway) adminStats(w http.ResponseWriter, r *http.Request) {
