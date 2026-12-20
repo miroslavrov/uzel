@@ -18,6 +18,49 @@
 - PostgreSQL.
 - Docker Compose.
 
+## Запуск
+
+Нужен Docker с Compose. Команда поднимает шлюз, базу и две учебные модели: одна играет роль локальной, другая — внешней.
+
+```sh
+docker compose up --build
+```
+
+Шлюз слушает `http://localhost:8080`. Токен администратора задаётся переменной `UZEL_ADMIN_TOKEN` (по умолчанию `admin-dev-token`, только для пробного запуска).
+
+Выпустить виртуальный ключ:
+
+```sh
+curl -s http://localhost:8080/admin/api/keys \
+  -H "Authorization: Bearer admin-dev-token" \
+  -d '{"name": "мой ноутбук", "owner": "ivanov"}'
+```
+
+В ответе поле `secret` — сам ключ. Он показывается один раз, в базе остаётся только хеш.
+
+Отправить запрос через шлюз (API совместим с OpenAI, поэтому подойдёт любой клиент, где можно указать свой адрес):
+
+```sh
+curl -s http://localhost:8080/v1/chat/completions \
+  -H "Authorization: Bearer uz_..." \
+  -d '{"model": "external-demo", "messages": [{"role": "user", "content": "Проект Гранит задерживается"}]}' -i
+```
+
+Слово «Гранит» есть в словаре организации, поэтому запрос уйдёт в локальную модель. Решение видно в заголовках ответа `X-Uzel-Decision` и `X-Uzel-Model`, а также в журнале:
+
+```sh
+curl -s "http://localhost:8080/admin/api/requests?limit=10" -H "Authorization: Bearer admin-dev-token"
+```
+
+Модели, политика и словарь организации описаны в [deploy/uzel.yaml](deploy/uzel.yaml).
+
+## Разработка
+
+```sh
+go test ./...                          # тесты
+go run ./cmd/uzel -config deploy/uzel.yaml   # шлюз без Docker; без UZEL_DATABASE_URL данные хранятся в памяти
+```
+
 ## Состояние
 
-Проект в разработке, этапы описаны в разделе 13 технического задания.
+Готов первый этап: вход, совместимый с OpenAI, виртуальные ключи, жёсткие правила, решение по политике, отказ в безопасную сторону и журнал. Остальные этапы описаны в разделе 13 технического задания.
