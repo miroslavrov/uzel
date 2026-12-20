@@ -91,7 +91,7 @@ function Kpi({ icon, label, value, hint, tone }: { icon: ReactNode; label: strin
       <div className="mt-2 truncate text-24 font-medium tabular-nums" style={tone ? { color: tone } : undefined}>
         {value}
       </div>
-      <div className="mt-0.5 truncate text-12 text-muted-foreground">{hint}</div>
+      <div className="mt-0.5 text-12 text-muted-foreground">{hint}</div>
     </Card>
   );
 }
@@ -187,7 +187,7 @@ function Breakdown({ stats }: { stats: Stats }) {
   const maxCost = Math.max(...rows.map((r) => r.cost), 0);
   const maxReq = Math.max(...rows.map((r) => r.requests), 1);
   return (
-    <Section title="Потребление" actions={<Tabs value={dim} onChange={setDim} items={dims} className="max-w-full" />}>
+    <Section title="Потребление" actions={<Tabs value={dim} onChange={setDim} items={dims} className="max-w-full flex-wrap" />}>
       <Card className="overflow-hidden">
         {rows.length === 0 ? (
           <Empty icon={<Hash />} title="Нет данных" hint="У ключей не заполнено это поле, поэтому разрез пуст." />
