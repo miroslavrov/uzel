@@ -10,10 +10,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/breaker"
+
 	"github.com/miroslavrov/uzel/internal/check"
+	"github.com/miroslavrov/uzel/internal/journal"
+	"github.com/miroslavrov/uzel/internal/limits"
+	"github.com/miroslavrov/uzel/internal/metrics"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/policy"
 	"github.com/miroslavrov/uzel/internal/store"
@@ -37,27 +44,58 @@ type Gateway struct {
 	// WebDir — каталог с собранной панелью; пустая строка отключает её раздачу.
 	WebDir string
 
-	limiter *rateLimiter
-	budgets *budgetCache
+	// Limiter считает предел запросов в минуту, Spend помнит расходы по бюджетам.
+	// По умолчанию оба живут в памяти процесса; для нескольких экземпляров
+	// шлюза их заменяют общими (Redis).
+	Limiter limits.Limiter
+	Spend   limits.Spend
+	// Breakers — предохранители моделей.
+	Breakers *breaker.Set
+	// Metrics — показатели экземпляра.
+	Metrics *metrics.Set
+	// MetricsToken — токен для чтения показателей; пустая строка отключает /metrics.
+	MetricsToken string
+	// Journal — очередь записи журнала. Если не задана, запись идёт напрямую в хранилище.
+	Journal *journal.Journal
+
+	res       Resilience
+	egressURL *url.URL
+	budgets   *budgetCache
+	keys      keyCache
+	checks    []Check
+	draining  atomic.Bool
 }
 
 // New создаёт шлюз с настройками по умолчанию.
 func New(st store.Store, ch *check.Checker, reg *models.Registry, adminToken, mode string, log *slog.Logger) *Gateway {
-	return &Gateway{
+	mem := limits.NewMemory(spendTTL)
+	g := &Gateway{
 		Store: st, Checker: ch, Models: reg, AdminToken: adminToken, Mode: mode, Log: log,
-		limiter: newRateLimiter(), budgets: newBudgetCache(),
-		Client: &http.Client{Transport: &http.Transport{
-			MaxIdleConnsPerHost:   64,
-			ResponseHeaderTimeout: 5 * time.Minute,
-			IdleConnTimeout:       90 * time.Second,
-		}},
+		Limiter: mem, Spend: mem, budgets: newBudgetCache(), Metrics: metrics.New(),
 	}
+	g.Configure(Resilience{})
+	// Сбой хранилища не снимает готовность: известные ключи экземпляр
+	// обслуживает из памяти, а база общая, так что другой экземпляр не поможет.
+	g.AddCheck(Check{Name: "storage", Ping: st.Ping})
+	return g
 }
 
 // Handler возвращает маршруты шлюза.
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
+	// /healthz отвечает, пока процесс жив; /readyz — пока экземпляр может принимать запросы.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /readyz", g.handleReady)
+	if g.MetricsToken != "" {
+		h := g.Metrics.Handler()
+		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+			if subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(g.MetricsToken)) != 1 {
+				writeError(w, 401, "unauthorized", "нужен токен для чтения показателей")
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	}
 
 	mux.HandleFunc("POST /v1/chat/completions", g.withKey(g.handleChat))
 	mux.HandleFunc("POST /v1/messages", g.withKey(g.handleMessages))
@@ -79,7 +117,7 @@ func (g *Gateway) Handler() http.Handler {
 	if g.WebDir != "" {
 		mux.Handle("/", g.webHandler())
 	}
-	return mux
+	return g.protect(mux)
 }
 
 // UseEgress направляет запросы к внешним моделям через прокси по адресу rawURL.
@@ -88,12 +126,8 @@ func (g *Gateway) UseEgress(rawURL string) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("egress_url: некорректный адрес %q", rawURL)
 	}
-	g.Egress = &http.Client{Transport: &http.Transport{
-		Proxy:                 http.ProxyURL(u),
-		MaxIdleConnsPerHost:   64,
-		ResponseHeaderTimeout: 5 * time.Minute,
-		IdleConnTimeout:       90 * time.Second,
-	}}
+	g.egressURL = u
+	g.Egress = &http.Client{Transport: g.transport(u)}
 	return nil
 }
 
@@ -139,7 +173,7 @@ func (g *Gateway) withKey(next func(http.ResponseWriter, *http.Request, store.Ke
 			writeError(w, 401, "invalid_api_key", "не передан ключ доступа")
 			return
 		}
-		k, err := g.Store.KeyByHash(r.Context(), store.HashSecret(secret))
+		k, err := g.lookupKey(r.Context(), store.HashSecret(secret))
 		if errors.Is(err, store.ErrNotFound) || (err == nil && !k.Active(time.Now())) {
 			writeError(w, 401, "invalid_api_key", "ключ недействителен, отозван или просрочен")
 			return
@@ -189,7 +223,21 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": "uzel_error", "code": code}})
 }
 
+// logRequest записывает запрос в журнал и учитывает его в показателях.
 func (g *Gateway) logRequest(r store.Request) {
+	decision, zone := r.Decision, r.Zone
+	if decision == "" {
+		decision = "none"
+	}
+	if zone == "" {
+		zone = "none"
+	}
+	g.Metrics.Requests.WithLabelValues(r.API, decision, zone, strconv.Itoa(r.Status/100)+"xx").Inc()
+	g.Metrics.Duration.WithLabelValues(zone).Observe(float64(r.DurationMS) / 1000)
+	if g.Journal != nil {
+		g.Journal.Add(r)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := g.Store.InsertRequest(ctx, r); err != nil {

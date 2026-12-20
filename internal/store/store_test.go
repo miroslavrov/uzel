@@ -12,7 +12,11 @@ import (
 
 // Один набор проверок для обеих реализаций. PostgreSQL проверяется,
 // если задана переменная UZEL_TEST_DATABASE_URL.
-func TestMemory(t *testing.T) { suite(t, NewMemory()) }
+func TestMemory(t *testing.T) {
+	s := NewMemory()
+	suite(t, s)
+	batch(t, s)
+}
 
 func TestPostgres(t *testing.T) {
 	url := os.Getenv("UZEL_TEST_DATABASE_URL")
@@ -29,6 +33,36 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	suite(t, pg)
+	batch(t, pg)
+}
+
+// Пачка записей журнала вставляется целиком, а повторная вставка той же
+// пачки (после сбоя, когда неизвестно, дошла ли первая) не создаёт дубликатов.
+func batch(t *testing.T, s Store) {
+	ctx := context.Background()
+	if err := s.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ListRequests(ctx, RequestFilter{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Request
+	for i := 0; i < 50; i++ {
+		list = append(list, Request{ID: NewID(), Time: time.Now().UTC(), KeyID: "k", API: "openai", Decision: "external", Status: 200, Cost: 1})
+	}
+	for _, part := range [][]Request{list[:30], list[:30], list[20:], nil} {
+		if err := s.InsertRequests(ctx, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := s.ListRequests(ctx, RequestFilter{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after)-len(before) != 50 {
+		t.Fatalf("добавлено записей: %d, ожидалось 50", len(after)-len(before))
+	}
 }
 
 func suite(t *testing.T, s Store) {

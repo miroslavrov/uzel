@@ -55,7 +55,21 @@ func OpenPostgres(ctx context.Context, url string) (*Postgres, error) {
 	return p, nil
 }
 
+// migrateLock — номер блокировки, под которой применяются миграции.
+const migrateLock = 7302051
+
 func (p *Postgres) migrate(ctx context.Context) error {
+	// Несколько экземпляров шлюза могут стартовать одновременно:
+	// миграции применяет один, остальные ждут.
+	conn, err := p.db.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `select pg_advisory_lock($1)`, migrateLock); err != nil {
+		return err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock($1)`, migrateLock)
 	if _, err := p.db.Exec(ctx, `create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())`); err != nil {
 		return err
 	}
@@ -153,21 +167,53 @@ func (p *Postgres) RevokeKey(ctx context.Context, id string) error {
 	return nil
 }
 
+const insertRequest = `insert into requests(id, time, key_id, key_name, api, model_requested, model_used, zone,
+	decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project)
+	values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+	on conflict (id) do nothing`
+
+func requestArgs(r Request) ([]any, error) {
+	findings := []byte("[]")
+	if r.Findings != nil {
+		var err error
+		if findings, err = json.Marshal(r.Findings); err != nil {
+			return nil, err
+		}
+	}
+	return []any{r.ID, r.Time, r.KeyID, r.KeyName, r.API, r.ModelRequested, r.ModelUsed, r.Zone,
+		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback, r.Owner, r.Team, r.Project}, nil
+}
+
 func (p *Postgres) InsertRequest(ctx context.Context, r Request) error {
-	findings, err := json.Marshal(r.Findings)
+	return p.InsertRequests(ctx, []Request{r})
+}
+
+// InsertRequests отправляет пачку одним обращением к базе в одной транзакции:
+// либо записаны все записи, либо ни одной.
+func (p *Postgres) InsertRequests(ctx context.Context, batch []Request) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for _, r := range batch {
+		args, err := requestArgs(r)
+		if err != nil {
+			return err
+		}
+		b.Queue(insertRequest, args...)
+	}
+	tx, err := p.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if r.Findings == nil {
-		findings = []byte("[]")
+	defer tx.Rollback(ctx)
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return err
 	}
-	_, err = p.db.Exec(ctx, `insert into requests(id, time, key_id, key_name, api, model_requested, model_used, zone,
-		decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project)
-		values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
-		r.ID, r.Time, r.KeyID, r.KeyName, r.API, r.ModelRequested, r.ModelUsed, r.Zone,
-		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback, r.Owner, r.Team, r.Project)
-	return err
+	return tx.Commit(ctx)
 }
+
+func (p *Postgres) Ping(ctx context.Context) error { return p.db.Ping(ctx) }
 
 func (p *Postgres) ListRequests(ctx context.Context, f RequestFilter) ([]Request, error) {
 	var where []string

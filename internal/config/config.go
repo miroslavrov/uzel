@@ -8,6 +8,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/miroslavrov/uzel/internal/detect"
+	"github.com/miroslavrov/uzel/internal/gateway"
+	"github.com/miroslavrov/uzel/internal/journal"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/policy"
 )
@@ -29,10 +31,19 @@ type Config struct {
 	// EgressURL — адрес компонента исходящих соединений. Если задан,
 	// внешние модели вызываются только через него.
 	EgressURL string `yaml:"egress_url"`
+	// Resilience — поведение при сбоях моделей и при остановке.
+	Resilience gateway.Resilience `yaml:"resilience"`
+	// Journal — очередь записи журнала.
+	Journal journal.Config `yaml:"journal"`
 
 	DatabaseURL string `yaml:"-"`
 	AdminToken  string `yaml:"-"`
 	WebDir      string `yaml:"-"`
+	// RedisURL — адрес Redis с общими счётчиками ограничений. Нужен, когда
+	// экземпляров шлюза несколько; без него счётчики живут в памяти процесса.
+	RedisURL string `yaml:"-"`
+	// MetricsToken — токен для чтения показателей; без него /metrics отключён.
+	MetricsToken string `yaml:"-"`
 }
 
 // Load читает файл настроек и переменные окружения.
@@ -65,6 +76,9 @@ func Load(path string) (*Config, error) {
 	}
 	c.DatabaseURL = os.Getenv("UZEL_DATABASE_URL")
 	c.WebDir = os.Getenv("UZEL_WEB_DIR")
+	c.RedisURL = os.Getenv("UZEL_REDIS_URL")
+	c.MetricsToken = os.Getenv("UZEL_METRICS_TOKEN")
+	c.Resilience.Defaults()
 	c.AdminToken = os.Getenv("UZEL_ADMIN_TOKEN")
 	if c.AdminToken == "" {
 		return nil, fmt.Errorf("не задана переменная UZEL_ADMIN_TOKEN")

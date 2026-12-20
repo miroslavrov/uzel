@@ -62,7 +62,7 @@ type env struct {
 	secret     string
 }
 
-func setup(t *testing.T) *env {
+func setup(t *testing.T, opts ...func(*Gateway)) *env {
 	e := &env{st: store.NewMemory(), local: newUpstream(t, "local"), ext: newUpstream(t, "ext")}
 	set, err := models.Validate([]models.Model{
 		{ID: "local-1", Zone: models.ZoneLocal, BaseURL: e.local.srv.URL},
@@ -80,6 +80,9 @@ func setup(t *testing.T) *env {
 	p.Dictionary.Codenames = []string{"Гранит"}
 	if err := e.gw.ApplyPolicy(p); err != nil {
 		t.Fatal(err)
+	}
+	for _, opt := range opts {
+		opt(e.gw)
 	}
 	e.srv = httptest.NewServer(e.gw.Handler())
 	t.Cleanup(e.srv.Close)

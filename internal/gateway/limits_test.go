@@ -10,28 +10,6 @@ import (
 	"github.com/miroslavrov/uzel/internal/store"
 )
 
-func TestRateLimiter(t *testing.T) {
-	l := newRateLimiter()
-	now := time.Unix(1000, 0)
-	l.now = func() time.Time { return now }
-	for i := 0; i < 3; i++ {
-		if ok, _ := l.allow("k", 3); !ok {
-			t.Fatalf("запрос %d должен пройти", i+1)
-		}
-	}
-	ok, wait := l.allow("k", 3)
-	if ok || wait <= 0 || wait > 20*time.Second {
-		t.Fatalf("четвёртый запрос должен быть отклонён, ожидание %v", wait)
-	}
-	now = now.Add(20 * time.Second)
-	if ok, _ := l.allow("k", 3); !ok {
-		t.Fatal("через 20 секунд должен появиться один запрос")
-	}
-	if ok, _ := l.allow("другой", 0); !ok {
-		t.Fatal("ключ без предела не ограничивается")
-	}
-}
-
 func TestRateLimitResponse(t *testing.T) {
 	e := setup(t)
 	secret, prefix := store.NewSecret()

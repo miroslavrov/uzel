@@ -183,6 +183,10 @@ type Store interface {
 	RevokeKey(ctx context.Context, id string) error
 
 	InsertRequest(ctx context.Context, r Request) error
+	// InsertRequests вставляет пачку записей журнала одним обращением.
+	// Запись с уже существующим идентификатором пропускается, поэтому
+	// пачку можно безопасно вставлять повторно.
+	InsertRequests(ctx context.Context, batch []Request) error
 	ListRequests(ctx context.Context, f RequestFilter) ([]Request, error)
 
 	SavePolicy(ctx context.Context, p policy.Policy, author string) (int, error)
@@ -197,6 +201,8 @@ type Store interface {
 	// Stats возвращает сводку за период [from, to).
 	Stats(ctx context.Context, from, to time.Time) (Stats, error)
 
+	// Ping проверяет, что хранилище отвечает.
+	Ping(ctx context.Context) error
 	Close()
 }
 
