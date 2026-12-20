@@ -388,6 +388,15 @@ func (g *Gateway) applyClaim(ctx context.Context, u store.User, c store.Claim) (
 		if p.MaxRPM != 0 && c.Params.RPM > p.MaxRPM {
 			p.MaxRPM = c.Params.RPM
 		}
+		// Одобренный ключ выпускается и сверх прежнего предела числа ключей:
+		// предел поднимается, чтобы кабинет не показывал превышение.
+		keys, err := g.ownKeys(ctx, u)
+		if err != nil {
+			return "", err
+		}
+		if n := activeCount(keys, time.Now()) + 1; n > p.MaxKeys {
+			p.MaxKeys = n
+		}
 		if err := g.Store.SaveProfile(ctx, p); err != nil {
 			return "", err
 		}

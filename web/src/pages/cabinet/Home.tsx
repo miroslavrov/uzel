@@ -77,7 +77,7 @@ function Body({ data }: { data: Summary }) {
 
       <Section title="Расход по дням" description="Столбец — расход за день; цвета показывают, куда шлюз направил запросы.">
         <Card className="p-4">
-          <DayChart days={data.stats.days} />
+          <DayChart days={fillDays(data.stats.days, data.days)} />
         </Card>
       </Section>
 
@@ -101,7 +101,7 @@ function Body({ data }: { data: Summary }) {
       <div className="grid gap-8 lg:grid-cols-2">
         <Section title="Активность" description="Число запросов по дням.">
           <Card className="p-4">
-            <Calendar days={data.stats.days} />
+            <Calendar days={fillDays(data.stats.days, data.days)} />
           </Card>
         </Section>
         <Section title="Расход по моделям">
@@ -212,6 +212,17 @@ function Share({ label, value, total, tone, to, format = num, extra }: { label: 
 const order: Decision[] = ["external", "mask", "local", "block"];
 
 // DayChart — расход по дням; при наведении показывает день подробно.
+// fillDays дополняет ряд днями без запросов: график и календарь показывают весь период.
+function fillDays(days: Day[], n: number): Day[] {
+  const by = new Map(days.map((d) => [d.date, d]));
+  const out: Day[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const date = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
+    out.push(by.get(date) ?? { date, requests: 0, tokens_in: 0, tokens_out: 0, cost: 0, external: 0, mask: 0, local: 0, block: 0 });
+  }
+  return out;
+}
+
 function DayChart({ days }: { days: Day[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(...days.map((d) => d.cost), 0);

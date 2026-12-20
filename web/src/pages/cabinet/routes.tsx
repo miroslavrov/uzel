@@ -49,7 +49,8 @@ export function extendNav(nav: Nav[], groups: { label: string; paths: string[] }
   const add = (label: string, ...paths: string[]) => groups.find((g) => g.label === label)?.paths.push(...paths);
   add("Доступ", "/claims", "/staff");
   add("Защита данных", "/protection");
-  groups.unshift({ label: "Личный кабинет", paths: [...own.map((n) => n.to), "/cabinet/notices", "/cabinet/profile"] });
+  groups.unshift({ label: "Личный кабинет", paths: own.map((n) => n.to) });
+  groups.splice(groups.length - 1, 0, { label: "Учётная запись", paths: ["/cabinet/notices", "/cabinet/profile"] });
 }
 
 // cabinetRoutes — маршруты кабинета для списка маршрутов панели.

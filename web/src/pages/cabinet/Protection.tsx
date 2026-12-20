@@ -201,7 +201,11 @@ function CacheStats({ days }: { days: CacheDay[] }) {
     const m = byModel.get(d.model) ?? { hits: 0, misses: 0, saved: 0 };
     byModel.set(d.model, { hits: m.hits + d.hits, misses: m.misses + d.misses, saved: m.saved + d.saved });
   }
-  const series = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // Ряд за 30 дней: дни без запросов остаются пустыми столбцами.
+  const series = Array.from({ length: 30 }, (_, i) => {
+    const day = new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10);
+    return [day, byDay.get(day) ?? { hits: 0, misses: 0 }] as const;
+  });
   const max = Math.max(...series.map(([, v]) => v.hits + v.misses), 1);
   return (
     <div className="mt-4 space-y-3">
@@ -222,7 +226,7 @@ function CacheStats({ days }: { days: CacheDay[] }) {
         <div className="flex h-24 items-end gap-[3px]">
           {series.map(([day, v], i) => (
             <Tip key={day} text={`${fmtDay(day)}: из кэша ${v.hits}, к модели ${v.misses}`}>
-              <span tabIndex={0} className="grow flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60" style={{ height: `${Math.max(4, ((v.hits + v.misses) / max) * 100)}%`, animationDelay: `${i * 10}ms` }}>
+              <span tabIndex={0} className="grow flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60" style={{ height: v.hits + v.misses === 0 ? 2 : `${Math.max(4, ((v.hits + v.misses) / max) * 100)}%`, background: "var(--accent)", animationDelay: `${i * 10}ms` }}>
                 <span className="bg-local" style={{ flexGrow: v.hits }} />
                 <span className="bg-tint" style={{ flexGrow: v.misses }} />
               </span>

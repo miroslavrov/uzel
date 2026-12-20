@@ -99,6 +99,7 @@ export function CabinetRequests() {
                     <span className="flex items-center gap-1">
                       <DecisionPill decision={r.decision} />
                       {r.status >= 400 && <Pill tone="orange">{r.status}</Pill>}
+                      {r.reason.includes("ответ из кэша") && <Pill tone="green">Из кэша</Pill>}
                     </span>
                     <span className="truncate">{r.key_name}</span>
                     <ModelPath r={r} />
@@ -109,6 +110,7 @@ export function CabinetRequests() {
                     <div className="flex items-center gap-2">
                       <DecisionPill decision={r.decision} />
                       {r.status >= 400 && <Pill tone="orange">{r.status}</Pill>}
+                      {r.reason.includes("ответ из кэша") && <Pill tone="green">Из кэша</Pill>}
                       <span className="ml-auto text-12 tabular-nums text-muted-foreground">{fmtDateTime(r.time)}</span>
                     </div>
                     <div className="flex items-center gap-2 text-13">
