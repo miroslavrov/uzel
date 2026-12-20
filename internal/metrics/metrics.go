@@ -37,6 +37,8 @@ type Set struct {
 	Journal *prometheus.CounterVec
 	// RedisErrors — сбои обращения к Redis.
 	RedisErrors prometheus.Counter
+	// Logins — попытки входа в панель по итогам.
+	Logins *prometheus.CounterVec
 	// Panics — перехваченные аварии обработчиков.
 	Panics prometheus.Counter
 }
@@ -79,12 +81,15 @@ func New() *Set {
 		RedisErrors: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "uzel_redis_errors_total", Help: "Сбои обращения к Redis.",
 		}),
+		Logins: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "uzel_admin_logins_total", Help: "Попытки входа в панель: ok, failed.",
+		}, []string{"result"}),
 		Panics: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "uzel_panics_total", Help: "Перехваченные аварии обработчиков.",
 		}),
 	}
 	reg.MustRegister(s.Requests, s.Duration, s.Check, s.Active, s.Rejections, s.Upstream, s.UpstreamDuration,
-		s.Breaker, s.Journal, s.RedisErrors, s.Panics,
+		s.Breaker, s.Journal, s.RedisErrors, s.Logins, s.Panics,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return s
 }

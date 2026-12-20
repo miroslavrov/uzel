@@ -11,7 +11,11 @@ x-gateway: &gateway
   environment:
     UZEL_DATABASE_URL: postgres://uzel:uzel@db:5432/uzel
     UZEL_REDIS_URL: redis://redis:6379/0
-    UZEL_ADMIN_TOKEN: ${UZEL_ADMIN_TOKEN:-admin-dev-token}
+    # Первый администратор создаётся при запуске, если учётных записей ещё нет.
+    UZEL_ADMIN_LOGIN: ${UZEL_ADMIN_LOGIN:-admin}
+    UZEL_ADMIN_PASSWORD: ${UZEL_ADMIN_PASSWORD:-admin-dev-password}
+    # Ключ подписи токенов панели: один на все экземпляры. Для работы замените своим.
+    UZEL_JWT_SECRET: ${UZEL_JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789}
     UZEL_METRICS_TOKEN: ${UZEL_METRICS_TOKEN:-metrics-dev-token}
   volumes:
     - ./deploy/uzel.yaml:/etc/uzel/uzel.yaml:ro

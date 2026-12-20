@@ -2,6 +2,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button, Card, Confirm, CopyButton, Dialog, Empty, ErrorNote, Field, Input, Loading, Page, Pill } from "../components/ui";
 import { api, type Key, type Model } from "../lib/api";
+import { AdminOnly } from "../lib/session";
 import { useData } from "../lib/useData";
 import { cn, fmtDate } from "../lib/utils";
 
@@ -24,9 +25,11 @@ export function Keys() {
       title="Ключи"
       description="Виртуальные ключи выдаются сотрудникам и инструментам вместо ключей поставщиков. Ключ можно ограничить по моделям и частоте запросов и отозвать в любой момент."
       actions={
-        <Button onClick={() => setCreating(true)}>
-          <Plus /> Выпустить ключ
-        </Button>
+        <AdminOnly>
+          <Button onClick={() => setCreating(true)}>
+            <Plus /> Выпустить ключ
+          </Button>
+        </AdminOnly>
       }
     >
       <ErrorNote>{keys.error}</ErrorNote>
@@ -34,7 +37,16 @@ export function Keys() {
         {!keys.data ? (
           !keys.error && <Loading />
         ) : keys.data.length === 0 ? (
-          <Empty icon={<KeyRound />} title="Ключей пока нет" hint="Выпустите первый ключ и укажите его в инструменте вместе с адресом шлюза." action={<Button onClick={() => setCreating(true)}>Выпустить ключ</Button>} />
+          <Empty
+            icon={<KeyRound />}
+            title="Ключей пока нет"
+            hint="Выпустите первый ключ и укажите его в инструменте вместе с адресом шлюза."
+            action={
+              <AdminOnly>
+                <Button onClick={() => setCreating(true)}>Выпустить ключ</Button>
+              </AdminOnly>
+            }
+          />
         ) : (
           <div className="divide-y divide-border">
             {keys.data.map((k) => {
@@ -61,9 +73,11 @@ export function Keys() {
                     </div>
                   </div>
                   {active && (
-                    <Button variant="danger-outline" onClick={() => setRevoking(k)} className="self-start sm:self-center">
-                      Отозвать
-                    </Button>
+                    <AdminOnly>
+                      <Button variant="danger-outline" onClick={() => setRevoking(k)} className="self-start sm:self-center">
+                        Отозвать
+                      </Button>
+                    </AdminOnly>
                   )}
                 </div>
               );
@@ -104,7 +118,14 @@ export function Keys() {
   );
 }
 
-const empty = { name: "", owner: "", team: "", project: "", rpm: "", expires: "" };
+const empty = {
+  name: "",
+  owner: "",
+  team: "",
+  project: "",
+  rpm: "",
+  expires: "",
+};
 
 function CreateKey({ open, onOpenChange, models, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; models: Model[]; onCreated: (name: string, secret: string) => void }) {
   const [form, setForm] = useState(empty);
@@ -167,7 +188,12 @@ function CreateKey({ open, onOpenChange, models, onCreated }: { open: boolean; o
                   onClick={() => setAllowed(on ? allowed.filter((x) => x !== m.id) : [...allowed, m.id])}
                   className={cn("inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-13 touch:h-9", on ? "border-brand bg-brand-tint text-foreground" : "border-border text-muted-foreground hover:bg-accent")}
                 >
-                  <span className="size-1.5 rounded-full" style={{ background: m.zone === "local" ? "var(--local)" : "var(--external)" }} />
+                  <span
+                    className="size-1.5 rounded-full"
+                    style={{
+                      background: m.zone === "local" ? "var(--local)" : "var(--external)",
+                    }}
+                  />
                   {m.id}
                 </button>
               );

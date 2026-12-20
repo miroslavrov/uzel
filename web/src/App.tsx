@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { Loading } from "./components/ui";
-import { api, auth } from "./lib/api";
+import { auth, type Session } from "./lib/api";
+import { SessionProvider } from "./lib/session";
 import { Budgets } from "./pages/Budgets";
 import { Journal } from "./pages/Journal";
 import { Keys } from "./pages/Keys";
@@ -10,53 +11,47 @@ import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { PolicyPage } from "./pages/Policy";
+import { Users } from "./pages/Users";
 
-type Session = { state: "checking" } | { state: "out" } | { state: "in"; mode: string };
+type State = { state: "checking" } | { state: "out" } | { state: "in"; session: Session };
 
 export function App() {
-  const [session, setSession] = useState<Session>(() => (auth.get() ? { state: "checking" } : { state: "out" }));
+  const [s, setS] = useState<State>({ state: "checking" });
 
   useEffect(() => {
-    auth.onUnauthorized(() => {
-      auth.clear();
-      setSession({ state: "out" });
-    });
-    const token = auth.get();
-    if (!token) return;
-    api
-      .me(token)
-      .then((me) => setSession({ state: "in", mode: me.mode }))
-      .catch(() => {
-        auth.clear();
-        setSession({ state: "out" });
-      });
+    auth.onUnauthorized(() => setS({ state: "out" }));
+    // Сеанс восстанавливается по cookie обновления: токен доступа после перезагрузки страницы не сохраняется.
+    auth.refresh().then((session) => setS(session ? { state: "in", session } : { state: "out" }));
   }, []);
 
-  if (session.state === "checking") {
+  if (s.state === "checking") {
     return (
       <div className="flex h-full items-center justify-center">
         <Loading />
       </div>
     );
   }
-  if (session.state === "out") {
-    return <Login onLogin={(mode) => setSession({ state: "in", mode })} />;
+  if (s.state === "out") {
+    return <Login onLogin={(session) => setS({ state: "in", session })} />;
   }
-  const logout = () => {
-    auth.clear();
-    setSession({ state: "out" });
+  const logout = async () => {
+    await auth.logout();
+    setS({ state: "out" });
   };
   return (
-    <Shell mode={session.mode} onLogout={logout}>
-      <Routes>
-        <Route path="/" element={<Overview />} />
-        <Route path="/journal" element={<Journal />} />
-        <Route path="/keys" element={<Keys />} />
-        <Route path="/budgets" element={<Budgets />} />
-        <Route path="/policy" element={<PolicyPage />} />
-        <Route path="/models" element={<Models />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Shell>
+    <SessionProvider value={s.session}>
+      <Shell onLogout={logout}>
+        <Routes>
+          <Route path="/" element={<Overview />} />
+          <Route path="/journal" element={<Journal />} />
+          <Route path="/keys" element={<Keys />} />
+          <Route path="/budgets" element={<Budgets />} />
+          <Route path="/policy" element={<PolicyPage />} />
+          <Route path="/models" element={<Models />} />
+          {s.session.user.role === "admin" && <Route path="/users" element={<Users />} />}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Shell>
+    </SessionProvider>
   );
 }

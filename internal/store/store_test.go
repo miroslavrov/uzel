@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ func TestMemory(t *testing.T) {
 	s := NewMemory()
 	suite(t, s)
 	batch(t, s)
+	accounts(t, s)
 }
 
 func TestPostgres(t *testing.T) {
@@ -29,11 +32,12 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pg.Close()
-	if _, err := pg.db.Exec(ctx, `truncate keys, requests, policies, budgets`); err != nil {
+	if _, err := pg.db.Exec(ctx, `truncate keys, requests, policies, budgets, users, sessions, settings, events cascade`); err != nil {
 		t.Fatal(err)
 	}
 	suite(t, pg)
 	batch(t, pg)
+	accounts(t, pg)
 }
 
 // Пачка записей журнала вставляется целиком, а повторная вставка той же
@@ -178,5 +182,82 @@ func suite(t *testing.T, s Store) {
 	}
 	if err := s.DeleteBudget(ctx, b.ID); err != ErrNotFound {
 		t.Fatalf("повторное удаление: %v", err)
+	}
+}
+
+func accounts(t *testing.T, s Store) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	u := User{ID: NewID(), Login: "Ivanov", Name: "Иванов", Role: RoleAdmin, PasswordHash: "h", CreatedAt: now}
+	if err := s.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateUser(ctx, User{ID: NewID(), Login: "ivanov", Role: RoleViewer, CreatedAt: now}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("повторный логин: %v", err)
+	}
+	if got, err := s.UserByLogin(ctx, "IVANOV"); err != nil || got.ID != u.ID || got.PasswordHash != "h" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	u.Role, u.Disabled = RoleViewer, true
+	if err := s.UpdateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UserByID(ctx, u.ID); err != nil || got.Role != RoleViewer || !got.Disabled {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := s.UserByID(ctx, "нет"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"s1", "s2", "s3"} {
+		if err := s.CreateSession(ctx, Session{ID: id, UserID: u.ID, Hash: "h-" + id, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.SessionByHash(ctx, "h-s2"); err != nil || got.ID != "s2" || got.UserID != u.ID {
+		t.Fatalf("%+v %v", got, err)
+	}
+	s.DeleteSession(ctx, "s1")
+	s.DeleteUserSessions(ctx, u.ID, "s2")
+	if _, err := s.SessionByHash(ctx, "h-s3"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("сеанс не удалён")
+	}
+	if _, err := s.SessionByHash(ctx, "h-s2"); err != nil {
+		t.Fatal("удалён текущий сеанс")
+	}
+	if err := s.DeleteUser(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SessionByHash(ctx, "h-s2"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("сеансы удалённого пользователя остались")
+	}
+	if list, _ := s.ListUsers(ctx); len(list) != 0 {
+		t.Fatalf("%+v", list)
+	}
+
+	if _, err := s.GetDoc(ctx, "catalog"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if v, err := s.PutDoc(ctx, "catalog", []byte(`{"a":1}`), 0); err != nil || v != 1 {
+		t.Fatal(v, err)
+	}
+	if _, err := s.PutDoc(ctx, "catalog", []byte(`{"a":2}`), 0); !errors.Is(err, ErrConflict) {
+		t.Fatalf("повторное создание: %v", err)
+	}
+	if v, err := s.PutDoc(ctx, "catalog", []byte(`{"a":3}`), 1); err != nil || v != 2 {
+		t.Fatal(v, err)
+	}
+	if _, err := s.PutDoc(ctx, "catalog", []byte(`{"a":4}`), 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("запись с устаревшей версией: %v", err)
+	}
+	if d, err := s.GetDoc(ctx, "catalog"); err != nil || d.Version != 2 || !strings.Contains(string(d.Value), "3") {
+		t.Fatalf("%s %d %v", d.Value, d.Version, err)
+	}
+
+	for i := 0; i < 3; i++ {
+		s.InsertEvent(ctx, Event{ID: NewID(), Time: now.Add(time.Duration(i) * time.Second), Actor: "ivanov", Action: "POST /x", Status: 200 + i})
+	}
+	if ev, err := s.ListEvents(ctx, 2); err != nil || len(ev) != 2 || ev[0].Status != 202 {
+		t.Fatalf("%+v %v", ev, err)
 	}
 }

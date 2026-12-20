@@ -109,7 +109,7 @@ func TestBreakerOpensAndRecovers(t *testing.T) {
 	if e.ext.calls.Load() != 3 {
 		t.Fatalf("разомкнутый предохранитель пропустил запросы: %d", e.ext.calls.Load())
 	}
-	_, out := e.do(t, "GET", "/admin/api/models", "admin-token", "")
+	_, out := e.do(t, "GET", "/admin/api/models", e.admin(t), "")
 	if !strings.Contains(out, `"ext-1":"open"`) {
 		t.Fatalf("состояние не показано в служебном API: %s", out)
 	}
@@ -253,7 +253,7 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 	// Без токена в настройках показатели не раздаются вовсе.
-	if resp, _ := setup(t).do(t, "GET", "/metrics", "admin-token", ""); resp.StatusCode != 404 {
+	if resp, _ := setup(t).do(t, "GET", "/metrics", "x", ""); resp.StatusCode != 404 {
 		t.Fatalf("без настройки: %d", resp.StatusCode)
 	}
 }

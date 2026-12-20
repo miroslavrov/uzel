@@ -16,6 +16,7 @@ type Memory struct {
 	requests []Request
 	policies []PolicyVersion
 	budgets  []Budget
+	accounts *memAccounts
 }
 
 // NewMemory создаёт пустое хранилище в памяти.

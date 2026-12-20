@@ -30,7 +30,7 @@ func TestBudget(t *testing.T) {
 	e.st.CreateKey(context.Background(), store.Key{ID: "k3", Name: "команда", Team: "платформа", Prefix: prefix, Hash: store.HashSecret(secret), CreatedAt: time.Now()})
 
 	// Один запрос к внешней модели стоит 0.002 ₽ (10 и 5 токенов по 100 и 200 ₽ за миллион).
-	resp, out := e.do(t, "POST", "/admin/api/budgets", "admin-token", `{"scope":"team","subject":"платформа","period":"month","limit":0.003}`)
+	resp, out := e.do(t, "POST", "/admin/api/budgets", e.admin(t), `{"scope":"team","subject":"платформа","period":"month","limit":0.003}`)
 	if resp.StatusCode != 201 {
 		t.Fatalf("%d %s", resp.StatusCode, out)
 	}
@@ -54,7 +54,7 @@ func TestBudget(t *testing.T) {
 		t.Fatalf("чужой бюджет подействовал на ключ: %d", resp.StatusCode)
 	}
 
-	_, out = e.do(t, "GET", "/admin/api/budgets", "admin-token", "")
+	_, out = e.do(t, "GET", "/admin/api/budgets", e.admin(t), "")
 	var list struct {
 		Budgets []budgetView
 	}
@@ -62,7 +62,7 @@ func TestBudget(t *testing.T) {
 	if len(list.Budgets) != 1 || list.Budgets[0].Spent < 0.0039 || list.Budgets[0].Spent > 0.0041 {
 		t.Fatalf("расход бюджета: %s", out)
 	}
-	if resp, _ := e.do(t, "DELETE", "/admin/api/budgets/"+list.Budgets[0].ID, "admin-token", ""); resp.StatusCode != 204 {
+	if resp, _ := e.do(t, "DELETE", "/admin/api/budgets/"+list.Budgets[0].ID, e.admin(t), ""); resp.StatusCode != 204 {
 		t.Fatalf("удаление: %d", resp.StatusCode)
 	}
 	if resp, _ := e.do(t, "POST", "/v1/chat/completions", secret, body); resp.StatusCode != 200 {
@@ -70,7 +70,7 @@ func TestBudget(t *testing.T) {
 	}
 
 	for _, bad := range []string{`{"scope":"team","period":"month","limit":10}`, `{"scope":"global","period":"year","limit":10}`, `{"scope":"global","period":"day","limit":0}`} {
-		if resp, _ := e.do(t, "POST", "/admin/api/budgets", "admin-token", bad); resp.StatusCode != 400 {
+		if resp, _ := e.do(t, "POST", "/admin/api/budgets", e.admin(t), bad); resp.StatusCode != 400 {
 			t.Errorf("%s: %d", bad, resp.StatusCode)
 		}
 	}
@@ -80,7 +80,7 @@ func TestStatsAPI(t *testing.T) {
 	e := setup(t)
 	e.chat(t, "ext-1", "привет")
 	e.chat(t, "ext-1", "проект Гранит")
-	_, out := e.do(t, "GET", "/admin/api/stats?days=7", "admin-token", "")
+	_, out := e.do(t, "GET", "/admin/api/stats?days=7", e.admin(t), "")
 	var st store.Stats
 	if err := json.Unmarshal([]byte(out), &st); err != nil {
 		t.Fatal(err)

@@ -297,7 +297,7 @@ func newStand(p policy.Policy) (*stand, error) {
 		return nil, err
 	}
 	st := store.NewMemory()
-	s.gw = gateway.New(st, ch, reg, "admin", "hybrid", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.gw = gateway.New(st, ch, reg, "hybrid", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := s.gw.ApplyPolicy(p); err != nil {
 		return nil, err
 	}

@@ -10,11 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/breaker"
 
 	"github.com/miroslavrov/uzel/internal/check"
@@ -30,12 +32,13 @@ const maxBody = 32 << 20
 
 // Gateway связывает проверку, реестр моделей и хранилище.
 type Gateway struct {
-	Store      store.Store
-	Checker    *check.Checker
-	Models     *models.Registry
-	AdminToken string
-	Mode       string
-	Log        *slog.Logger
+	Store   store.Store
+	Checker *check.Checker
+	Models  *models.Registry
+	// Auth выпускает и проверяет токены панели.
+	Auth *auth.Issuer
+	Mode string
+	Log  *slog.Logger
 	// Client выполняет запросы к моделям.
 	Client *http.Client
 	// Egress выполняет запросы к внешним моделям через компонент исходящих
@@ -64,15 +67,18 @@ type Gateway struct {
 	keys      keyCache
 	checks    []Check
 	draining  atomic.Bool
+	logins    loginGuard
 }
 
 // New создаёт шлюз с настройками по умолчанию.
-func New(st store.Store, ch *check.Checker, reg *models.Registry, adminToken, mode string, log *slog.Logger) *Gateway {
+func New(st store.Store, ch *check.Checker, reg *models.Registry, mode string, log *slog.Logger) *Gateway {
 	mem := limits.NewMemory(spendTTL)
 	g := &Gateway{
-		Store: st, Checker: ch, Models: reg, AdminToken: adminToken, Mode: mode, Log: log,
+		Store: st, Checker: ch, Models: reg, Mode: mode, Log: log,
 		Limiter: mem, Spend: mem, budgets: newBudgetCache(), Metrics: metrics.New(),
 	}
+	// Ключ подписи по умолчанию случайный: его заменяют, когда экземпляров несколько.
+	g.Auth, _ = auth.NewIssuer(auth.RandomSecret())
 	g.Configure(Resilience{})
 	// Сбой хранилища не снимает готовность: известные ключи экземпляр
 	// обслуживает из памяти, а база общая, так что другой экземпляр не поможет.
@@ -101,19 +107,29 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/messages", g.withKey(g.handleMessages))
 	mux.HandleFunc("GET /v1/models", g.withKey(g.handleModels))
 
-	mux.HandleFunc("GET /admin/api/keys", g.withAdmin(g.adminListKeys))
-	mux.HandleFunc("POST /admin/api/keys", g.withAdmin(g.adminCreateKey))
-	mux.HandleFunc("DELETE /admin/api/keys/{id}", g.withAdmin(g.adminRevokeKey))
-	mux.HandleFunc("GET /admin/api/requests", g.withAdmin(g.adminListRequests))
-	mux.HandleFunc("GET /admin/api/policy", g.withAdmin(g.adminGetPolicy))
-	mux.HandleFunc("PUT /admin/api/policy", g.withAdmin(g.adminPutPolicy))
-	mux.HandleFunc("GET /admin/api/policy/history", g.withAdmin(g.adminPolicyHistory))
-	mux.HandleFunc("GET /admin/api/models", g.withAdmin(g.adminListModels))
-	mux.HandleFunc("GET /admin/api/me", g.withAdmin(g.adminMe))
-	mux.HandleFunc("GET /admin/api/stats", g.withAdmin(g.adminStats))
-	mux.HandleFunc("GET /admin/api/budgets", g.withAdmin(g.adminListBudgets))
-	mux.HandleFunc("POST /admin/api/budgets", g.withAdmin(g.adminCreateBudget))
-	mux.HandleFunc("DELETE /admin/api/budgets/{id}", g.withAdmin(g.adminDeleteBudget))
+	mux.HandleFunc("GET /admin/api/keys", g.withUser(g.adminListKeys))
+	mux.HandleFunc("POST /admin/api/keys", g.withUser(g.adminCreateKey))
+	mux.HandleFunc("DELETE /admin/api/keys/{id}", g.withUser(g.adminRevokeKey))
+	mux.HandleFunc("GET /admin/api/requests", g.withUser(g.adminListRequests))
+	mux.HandleFunc("GET /admin/api/policy", g.withUser(g.adminGetPolicy))
+	mux.HandleFunc("PUT /admin/api/policy", g.withUser(g.adminPutPolicy))
+	mux.HandleFunc("GET /admin/api/policy/history", g.withUser(g.adminPolicyHistory))
+	mux.HandleFunc("GET /admin/api/models", g.withUser(g.adminListModels))
+	mux.HandleFunc("GET /admin/api/me", g.withUser(g.adminMe))
+	mux.HandleFunc("GET /admin/api/stats", g.withUser(g.adminStats))
+	mux.HandleFunc("GET /admin/api/budgets", g.withUser(g.adminListBudgets))
+	mux.HandleFunc("POST /admin/api/budgets", g.withUser(g.adminCreateBudget))
+	mux.HandleFunc("DELETE /admin/api/budgets/{id}", g.withUser(g.adminDeleteBudget))
+
+	mux.HandleFunc("POST /admin/api/auth/login", g.authLogin)
+	mux.HandleFunc("POST /admin/api/auth/refresh", g.authRefresh)
+	mux.HandleFunc("POST /admin/api/auth/logout", g.authLogout)
+	mux.HandleFunc("PUT /admin/api/me/password", g.withUser(g.mePassword))
+	mux.HandleFunc("GET /admin/api/users", g.withRole(store.RoleAdmin, g.adminListUsers))
+	mux.HandleFunc("POST /admin/api/users", g.withRole(store.RoleAdmin, g.adminCreateUser))
+	mux.HandleFunc("PATCH /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminUpdateUser))
+	mux.HandleFunc("DELETE /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminDeleteUser))
+	mux.HandleFunc("GET /admin/api/events", g.withRole(store.RoleAdmin, g.adminListEvents))
 	if g.WebDir != "" {
 		mux.Handle("/", g.webHandler())
 	}
@@ -155,6 +171,9 @@ func (g *Gateway) ApplyPolicy(p policy.Policy) error {
 	return g.Checker.SetPolicy(p)
 }
 
+// idPattern — допустимый вид логинов и идентификаторов, которые задают в панели.
+var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
+
 type ctxKey struct{}
 
 func bearer(r *http.Request) string {
@@ -184,16 +203,6 @@ func (g *Gateway) withKey(next func(http.ResponseWriter, *http.Request, store.Ke
 			return
 		}
 		next(w, r, k)
-	}
-}
-
-func (g *Gateway) withAdmin(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(g.AdminToken)) != 1 {
-			writeError(w, 401, "unauthorized", "нужен токен администратора")
-			return
-		}
-		next(w, r)
 	}
 }
 
