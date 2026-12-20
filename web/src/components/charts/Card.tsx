@@ -9,7 +9,7 @@ export function ChartCard({ title, hint, actions, children, className, index = 0
     <section className={cn("chart-rise flex min-w-0 flex-col rounded-xl border border-border bg-card", className)} style={{ "--i": index } as CSSProperties}>
       {(title || actions) && (
         <header className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 pt-3.5">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[9rem] flex-1">
             <h2 className="text-14 font-medium">{title}</h2>
             {hint && <p className="mt-0.5 text-12 text-muted-foreground">{hint}</p>}
           </div>

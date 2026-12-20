@@ -31,15 +31,15 @@ const kindHint: Record<AlertKind, string> = {
 export function ruleSummary(r: AlertRule) {
   switch (r.kind) {
     case "spend": {
-      const who = r.scope === "global" || !r.scope ? "всей установки" : `${scopeLabel[r.scope as keyof typeof scopeLabel]?.toLowerCase() ?? r.scope} «${r.subject}»`;
-      return `Расход ${who} за ${r.period === "day" ? "день" : "месяц"} выше ${rub(r.threshold)}`;
+      const who = r.scope === "global" || !r.scope ? "вся установка" : `${scopeLabel[r.scope as keyof typeof scopeLabel]?.toLowerCase() ?? r.scope} «${r.subject}»`;
+      return `Расход за ${r.period === "day" ? "день" : "месяц"} выше ${rub(r.threshold)} · ${who}`;
     }
     case "budget":
       return `Бюджет израсходован на ${r.threshold}%`;
     case "error_rate":
       return `Сбоев ${r.model ? `модели ${r.model}` : "любой модели"} больше ${r.threshold}% за ${r.window_min} мин (от ${r.min_requests} запросов)`;
     case "block_spike":
-      return `Не меньше ${r.threshold} блокировок за ${r.window_min} мин и втрое больше обычного`;
+      return `Не меньше ${r.threshold} блокировок за ${r.window_min} мин и вдвое больше обычного`;
   }
 }
 
@@ -300,7 +300,7 @@ const thresholdLabel: Record<AlertKind, [string, string]> = {
   spend: ["Порог, ₽", "Срабатывает один раз за период, когда расход превысит сумму"],
   budget: ["Доля бюджета, %", "Проверяются все бюджеты из раздела «Бюджеты»"],
   error_rate: ["Доля сбоев, %", "Считаются ответы с кодом от 500"],
-  block_spike: ["Блокировок за окно", "Дополнительно требуется втрое превысить обычный уровень за прошлые сутки"],
+  block_spike: ["Блокировок за окно", "Дополнительно требуется вдвое превысить обычный уровень за прошлые сутки"],
 };
 
 function RuleDialog({ target, webhooks, onClose, onSaved }: { target: AlertRule | "new" | null; webhooks: boolean; onClose: () => void; onSaved: (secret?: string) => void }) {

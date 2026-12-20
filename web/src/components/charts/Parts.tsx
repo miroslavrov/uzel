@@ -21,7 +21,8 @@ export function Donut({ slices, format, centerLabel, onPick, size = 168 }: { sli
   if (!slices.some((s) => s.value > 0)) return <ChartEmpty height={size} />;
   const active = shown.find((s) => s.key === hover);
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+    <div className="@container">
+    <div className="flex flex-col items-center gap-4 @[380px]:flex-row">
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <ResponsiveContainer>
           <PieChart>
@@ -67,6 +68,7 @@ export function Donut({ slices, format, centerLabel, onPick, size = 168 }: { sli
           );
         })}
       </div>
+    </div>
     </div>
   );
 }
