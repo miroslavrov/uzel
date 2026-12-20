@@ -14,7 +14,9 @@ const (
 
 // Model — подключённая модель. Цены указаны в рублях за миллион токенов.
 type Model struct {
-	ID            string   `json:"id" yaml:"id"`
+	ID string `json:"id" yaml:"id"`
+	// Provider — поставщик модели в перечне, который ведут из панели.
+	Provider      string   `json:"provider,omitempty" yaml:"-"`
 	Zone          string   `json:"zone" yaml:"zone"`
 	BaseURL       string   `json:"base_url" yaml:"base_url"`
 	UpstreamModel string   `json:"upstream_model" yaml:"upstream_model"`

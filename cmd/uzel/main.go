@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/miroslavrov/uzel/internal/auth"
+	"github.com/miroslavrov/uzel/internal/catalog"
 	"github.com/miroslavrov/uzel/internal/check"
 	"github.com/miroslavrov/uzel/internal/config"
 	"github.com/miroslavrov/uzel/internal/detect"
@@ -78,6 +79,8 @@ func run(path string, log *slog.Logger) error {
 		if gw.Auth, err = auth.NewIssuer([]byte(cfg.JWTSecret)); err != nil {
 			return err
 		}
+		// Из того же секрета выводится ключ шифрования ключей поставщиков.
+		gw.Box = catalog.NewBox([]byte(cfg.JWTSecret))
 	} else {
 		log.Warn("UZEL_JWT_SECRET не задана: ключ подписи токенов случайный, вход в панель сбросится при перезапуске и не работает на нескольких экземплярах")
 	}
@@ -129,7 +132,7 @@ func run(path string, log *slog.Logger) error {
 		if !ok || m.Zone != models.ZoneLocal {
 			return fmt.Errorf("detector.model: нужна подключённая модель локальной зоны, получено %q", cfg.Detector.Model)
 		}
-		ch.Detector = detect.New(cfg.Detector, func() (models.Model, bool) { return reg.Get(cfg.Detector.Model) }, gw.Client)
+		ch.Detector = detect.New(cfg.Detector, func() (models.Model, bool) { return reg.Get(cfg.Detector.Model) }, gw.Client())
 	}
 
 	// Действует последняя версия политики из базы; файл задаёт только начальную.
@@ -149,7 +152,17 @@ func run(path string, log *slog.Logger) error {
 		return err
 	}
 
+	// Поставщики, модели и параметры отказоустойчивости берутся из базы;
+	// файл задаёт только начальные значения.
+	if cfg.Detector.Enabled {
+		gw.DetectorModel = cfg.Detector.Model
+	}
+	if err := gw.InitSettings(ctx, cfg.Models); err != nil {
+		return err
+	}
+
 	go gw.SyncPolicy(ctx, 2*time.Second)
+	go gw.SyncSettings(ctx, 2*time.Second)
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan struct{})

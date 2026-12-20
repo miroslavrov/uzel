@@ -151,7 +151,7 @@ func (g *Gateway) adminListModels(w http.ResponseWriter, _ *http.Request) {
 	for _, m := range list {
 		states[m.ID] = g.Breakers.For(m.ID).State().String()
 	}
-	writeJSON(w, 200, map[string]any{"models": list, "mode": g.Mode, "detector": g.Checker.Detector != nil, "egress": g.Egress != nil, "states": states})
+	writeJSON(w, 200, map[string]any{"models": list, "mode": g.Mode, "detector": g.Checker.Detector != nil, "egress": g.egressURL != nil, "states": states})
 }
 
 func (g *Gateway) storageError(w http.ResponseWriter, err error) {

@@ -60,28 +60,52 @@ func (c *Resilience) Defaults() {
 	}
 }
 
-// Configure применяет настройки отказоустойчивости. Вызывается до начала работы.
+// runtime — настройки и соединения, которые заменяются целиком при смене
+// параметров отказоустойчивости. Запрос берёт один снимок и работает с ним.
+type runtime struct {
+	res    Resilience
+	client *http.Client
+	egress *http.Client
+}
+
+// Configure применяет настройки отказоустойчивости. Безопасна во время
+// работы: запросы в обработке доживают со старыми соединениями.
 func (g *Gateway) Configure(c Resilience) {
 	c.Defaults()
-	g.res = c
-	g.Client = &http.Client{Transport: g.transport(nil)}
+	rt := &runtime{res: c, client: &http.Client{Transport: transport(c, nil)}}
 	if g.egressURL != nil {
-		g.Egress = &http.Client{Transport: g.transport(g.egressURL)}
+		rt.egress = &http.Client{Transport: transport(c, g.egressURL)}
 	}
-	g.Breakers = breaker.NewSet(
-		breaker.Config{Failures: c.BreakerFailures, OpenFor: time.Duration(c.BreakerOpenS) * time.Second},
-		func(model string, s breaker.State) {
+	old := g.rt.Swap(rt)
+	cfg := breaker.Config{Failures: c.BreakerFailures, OpenFor: time.Duration(c.BreakerOpenS) * time.Second}
+	if g.Breakers == nil {
+		g.Breakers = breaker.NewSet(cfg, func(model string, s breaker.State) {
 			g.Metrics.Breaker.WithLabelValues(model).Set(float64(s))
 			g.Log.Warn("предохранитель модели сменил состояние", "model", model, "state", s.String())
 		})
+	} else {
+		g.Breakers.Configure(cfg)
+	}
+	if old != nil {
+		old.client.CloseIdleConnections()
+		if old.egress != nil {
+			old.egress.CloseIdleConnections()
+		}
+	}
 }
 
-func (g *Gateway) transport(proxy *url.URL) *http.Transport {
+// res возвращает действующие настройки отказоустойчивости.
+func (g *Gateway) res() Resilience { return g.rt.Load().res }
+
+// Client возвращает клиент для прямых обращений к моделям.
+func (g *Gateway) Client() *http.Client { return g.rt.Load().client }
+
+func transport(c Resilience, proxy *url.URL) *http.Transport {
 	t := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: time.Duration(g.res.ConnectTimeoutMS) * time.Millisecond, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: time.Duration(c.ConnectTimeoutMS) * time.Millisecond, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		MaxIdleConnsPerHost:   64,
-		ResponseHeaderTimeout: time.Duration(g.res.HeaderTimeoutS) * time.Second,
+		ResponseHeaderTimeout: time.Duration(c.HeaderTimeoutS) * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 	}
 	if proxy != nil {
@@ -93,7 +117,7 @@ func (g *Gateway) transport(proxy *url.URL) *http.Transport {
 // backoff возвращает паузу перед повтором с номером attempt (с единицы).
 // Случайная составляющая не даёт экземплярам шлюза повторять запросы одновременно.
 func (g *Gateway) backoff(attempt int) time.Duration {
-	d := time.Duration(g.res.BackoffMS) * time.Millisecond << (attempt - 1)
+	d := time.Duration(g.res().BackoffMS) * time.Millisecond << (attempt - 1)
 	if d > 5*time.Second {
 		d = 5 * time.Second
 	}

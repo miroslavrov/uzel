@@ -18,6 +18,7 @@ import (
 
 	"github.com/miroslavrov/uzel/internal/auth"
 	"github.com/miroslavrov/uzel/internal/breaker"
+	"github.com/miroslavrov/uzel/internal/catalog"
 
 	"github.com/miroslavrov/uzel/internal/check"
 	"github.com/miroslavrov/uzel/internal/journal"
@@ -39,11 +40,11 @@ type Gateway struct {
 	Auth *auth.Issuer
 	Mode string
 	Log  *slog.Logger
-	// Client выполняет запросы к моделям.
-	Client *http.Client
-	// Egress выполняет запросы к внешним моделям через компонент исходящих
-	// соединений. Если не задан, внешние модели вызываются напрямую.
-	Egress *http.Client
+	// Box шифрует ключи поставщиков, введённые в панели. Без него ключ
+	// поставщика можно задать только переменной окружения.
+	Box *catalog.Box
+	// DetectorModel — модель детектора; её нельзя убрать из перечня.
+	DetectorModel string
 	// WebDir — каталог с собранной панелью; пустая строка отключает её раздачу.
 	WebDir string
 
@@ -61,7 +62,8 @@ type Gateway struct {
 	// Journal — очередь записи журнала. Если не задана, запись идёт напрямую в хранилище.
 	Journal *journal.Journal
 
-	res       Resilience
+	rt        atomic.Pointer[runtime]
+	settings  settingsState
 	egressURL *url.URL
 	budgets   *budgetCache
 	keys      keyCache
@@ -130,6 +132,11 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("PATCH /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminUpdateUser))
 	mux.HandleFunc("DELETE /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminDeleteUser))
 	mux.HandleFunc("GET /admin/api/events", g.withRole(store.RoleAdmin, g.adminListEvents))
+	mux.HandleFunc("GET /admin/api/catalog", g.withUser(g.adminGetCatalog))
+	mux.HandleFunc("PUT /admin/api/catalog", g.withUser(g.adminPutCatalog))
+	mux.HandleFunc("POST /admin/api/providers/{id}/check", g.withRole(store.RoleAdmin, g.adminCheckProvider))
+	mux.HandleFunc("GET /admin/api/resilience", g.withUser(g.adminGetResilience))
+	mux.HandleFunc("PUT /admin/api/resilience", g.withUser(g.adminPutResilience))
 	if g.WebDir != "" {
 		mux.Handle("/", g.webHandler())
 	}
@@ -143,15 +150,18 @@ func (g *Gateway) UseEgress(rawURL string) error {
 		return fmt.Errorf("egress_url: некорректный адрес %q", rawURL)
 	}
 	g.egressURL = u
-	g.Egress = &http.Client{Transport: g.transport(u)}
+	g.Configure(g.res())
 	return nil
 }
 
+// clientFor выбирает путь к модели: внешние модели вызываются через
+// компонент исходящих соединений, если он задан.
 func (g *Gateway) clientFor(m models.Model) *http.Client {
-	if m.Zone == models.ZoneExternal && g.Egress != nil {
-		return g.Egress
+	rt := g.rt.Load()
+	if m.Zone == models.ZoneExternal && rt.egress != nil {
+		return rt.egress
 	}
-	return g.Client
+	return rt.client
 }
 
 // ApplyPolicy проверяет политику и делает её действующей.
