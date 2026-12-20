@@ -1,0 +1,44 @@
+# Демонстрационный запуск: шлюз, база и две учебные модели.
+#   docker compose up --build
+name: uzel
+
+services:
+  uzel:
+    build: .
+    environment:
+      UZEL_DATABASE_URL: postgres://uzel:uzel@db:5432/uzel
+      UZEL_ADMIN_TOKEN: ${UZEL_ADMIN_TOKEN:-admin-dev-token}
+    volumes:
+      - ./deploy/uzel.yaml:/etc/uzel/uzel.yaml:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: uzel
+      POSTGRES_PASSWORD: uzel
+      POSTGRES_DB: uzel
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uzel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  model-local:
+    build: .
+    entrypoint: ["uzel-mock"]
+    command: ["-name", "локальная"]
+
+  model-external:
+    build: .
+    entrypoint: ["uzel-mock"]
+    command: ["-name", "внешняя"]
+
+volumes:
+  db:

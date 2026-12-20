@@ -1,0 +1,47 @@
+# Настройки шлюза для демонстрационного запуска.
+# Вместо настоящих моделей подключены две учебные: одна играет роль локальной,
+# другая — внешней. Чтобы подключить настоящую модель, укажите её адрес
+# (любой API, совместимый с OpenAI) и имя переменной окружения с ключом.
+
+listen: ":8080"
+
+# hybrid     — локальные и внешние модели;
+# local_only — внешние модели исключаются из реестра целиком.
+mode: hybrid
+
+models:
+  - id: local-demo
+    zone: local
+    base_url: http://model-local:9000/v1
+
+  - id: external-demo
+    zone: external
+    base_url: http://model-external:9000/v1
+    price_in: 150     # рублей за миллион входных токенов
+    price_out: 600    # рублей за миллион выходных токенов
+    fallback: [local-demo]
+
+  # Пример настоящей внешней модели:
+  # - id: gpt-4o-mini
+  #   zone: external
+  #   base_url: https://api.openai.com/v1
+  #   api_key_env: OPENAI_API_KEY
+  #   price_in: 15
+  #   price_out: 60
+
+# Начальная политика. После первого запуска действует версия из базы,
+# её меняют через служебный API.
+policy:
+  local_model: local-demo
+  on_error: local          # сбой проверки: local или block, но не external
+  actions:
+    secret: block
+    personal: local
+    internal: local
+    document: local
+  dictionary:
+    domains: [corp.example.ru]
+    repos: [git.corp.example.ru/platform]
+    subnets: [10.20.0.0/16]
+    codenames: [Гранит]
+    regexes: []
