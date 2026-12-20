@@ -317,7 +317,7 @@ export function TagInput({ value, onChange, placeholder, mono }: { value: string
       {value.map((v) => (
         <span key={v} className={cn("inline-flex h-6 max-w-full items-center gap-1 rounded-[5px] bg-accent pl-1.5 pr-0.5 text-12", mono && "font-mono")}>
           <span className="truncate">{v}</span>
-          <button type="button" aria-label={`Убрать ${v}`} onClick={() => onChange(value.filter((x) => x !== v))} className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-tint hover:text-foreground">
+          <button type="button" aria-label={`Убрать ${v}`} onClick={() => onChange(value.filter((x) => x !== v))} className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-tint hover:text-foreground disabled:hidden">
             <X className="size-3" />
           </button>
         </span>

@@ -183,7 +183,7 @@ export function Landing() {
                 <span className="text-12 tabular-nums text-muted-foreground">Шаг {i + 1}</span>
                 <h3 className="mt-1 text-15 font-medium text-strong">{s.title}</h3>
                 <p className="mt-1.5 flex-1 text-14 text-muted-foreground">{s.body}</p>
-                <code className="mt-4 block overflow-x-auto whitespace-nowrap rounded-lg bg-muted px-3 py-2 font-mono text-12">{s.code}</code>
+                <code className="mt-4 block break-all rounded-lg bg-muted px-3 py-2 font-mono text-12">{s.code}</code>
               </li>
             ))}
           </ol>
