@@ -47,7 +47,7 @@ export function Donut({ slices, format, centerLabel, onPick, size = 168 }: { sli
               <button
                 type="button"
                 aria-pressed={!off}
-                title={off ? "Показать" : "Скрыть"}
+                aria-label={off ? "Показать" : "Скрыть"}
                 onClick={() =>
                   setHidden((prev) => {
                     const next = new Set(prev);

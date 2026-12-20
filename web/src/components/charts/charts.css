@@ -1,8 +1,6 @@
 /* Графики, всплывающие поверхности и календарь разделов аналитики. */
 
 @keyframes chart-rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
-@keyframes side-in { from { transform: translateX(100%); } }
 @keyframes cell-in { from { opacity: 0; transform: scale(0.6); } }
 @keyframes bar-grow { from { transform: scaleX(0); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -10,8 +8,6 @@
 
 /* Карточки появляются по очереди: задержку задаёт --i. */
 .chart-rise { animation: chart-rise 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
-.pop-in { animation: pop-in 140ms var(--ease-out); transform-origin: var(--radix-popper-transform-origin, top); }
-.side-in { animation: side-in 280ms cubic-bezier(0.32, 0.72, 0, 1); }
 .cell-in { animation: cell-in 300ms var(--ease-out) both; }
 .bar-grow { animation: bar-grow 600ms var(--ease-out) both; transform-origin: left; }
 .pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
@@ -36,41 +32,7 @@
 .recharts-sector { transition: opacity 160ms ease; outline: none; }
 .chart-clickable .recharts-surface { cursor: pointer; }
 
-/* Календарь react-day-picker в цветах панели. */
-.rdp-root {
-  --rdp-accent-color: var(--brand);
-  --rdp-accent-background-color: var(--brand-tint);
-  --rdp-day-height: 34px;
-  --rdp-day-width: 34px;
-  --rdp-day_button-height: 32px;
-  --rdp-day_button-width: 32px;
-  --rdp-day_button-border-radius: 8px;
-  --rdp-selected-border: 0;
-  --rdp-today-color: var(--brand);
-  --rdp-range_start-color: #fff;
-  --rdp-range_end-color: #fff;
-  --rdp-range_start-date-background-color: var(--brand);
-  --rdp-range_end-date-background-color: var(--brand);
-  --rdp-range_middle-background-color: var(--brand-tint);
-  --rdp-range_middle-color: var(--foreground);
-  --rdp-nav_button-height: 28px;
-  --rdp-nav_button-width: 28px;
-  --rdp-nav-height: 36px;
-  --rdp-weekday-opacity: 1;
-  font-size: 13px;
-}
-.rdp-month_caption { font-size: 13px; font-weight: 500; text-transform: capitalize; height: 36px; padding-left: 6px; }
-.rdp-weekday { color: var(--muted-foreground); font-size: 11px; font-weight: 500; text-transform: capitalize; }
-.rdp-day_button { transition: background-color 120ms ease; }
-.rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover { background: var(--accent); }
-.rdp-button_previous, .rdp-button_next { border-radius: 8px; }
-.rdp-button_previous:hover, .rdp-button_next:hover { background: var(--accent); }
-.rdp-chevron { fill: var(--muted-foreground); width: 16px; height: 16px; }
-.rdp-selected { font-size: 13px; font-weight: 500; }
-.rdp-disabled { opacity: 0.35; }
-.rdp-outside { opacity: 0.4; }
-
 @media (prefers-reduced-motion: reduce) {
-  .chart-rise, .pop-in, .side-in, .cell-in, .bar-grow, .skeleton, .pulse-dot { animation: none; }
+  .chart-rise, .cell-in, .bar-grow, .skeleton, .pulse-dot { animation: none; }
   .lift:hover { transform: none; }
 }

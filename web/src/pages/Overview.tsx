@@ -6,7 +6,7 @@ import { ChartCard, ChartEmpty } from "../components/charts/Card";
 import { BarList, Donut } from "../components/charts/Parts";
 import { groupLabel, metricRows, TimeChart } from "../components/charts/TimeChart";
 import { decisionColor, fmt } from "../components/charts/theme";
-import { Button, Empty, ErrorNote, Page, Pill, Segmented } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Page, Pill, Segmented } from "../components/kit";
 import { api } from "../lib/api";
 import { decisionLabel, decisions } from "../lib/labels";
 import { useSession } from "../lib/session";
@@ -15,7 +15,7 @@ import { EventRow } from "./analytics/Alerts";
 import { analyticsApi, type Filter, type GroupBy, type Metrics, type Series } from "./analytics/api";
 import { range, stepFor, usePeriod } from "./analytics/period";
 import { Kpi, useJournalLink, useParam, useSeries } from "./analytics/shared";
-import { PeriodPicker, QueryBoundary, Skeleton } from "./analytics/ui";
+import { PeriodPicker, QueryBoundary, Skel } from "./analytics/ui";
 
 export function Overview() {
   return (
@@ -75,7 +75,7 @@ function OverviewPage() {
 
         {t && t.requests === 0 && !p?.requests ? (
           <div className="rounded-xl border border-border bg-card">
-            <Empty icon={<Activity />} title="Запросов за период нет" hint="Выпустите ключ в разделе «Ключи» и направьте инструмент на адрес шлюза — здесь появится статистика." />
+            <EmptyState icon={<Activity />} title="Запросов за период нет" hint="Выпустите ключ в разделе «Ключи» и направьте инструмент на адрес шлюза — здесь появится статистика." />
           </div>
         ) : (
           <>
@@ -98,7 +98,7 @@ function OverviewPage() {
                 }
               >
                 {total.isLoading ? (
-                  <Skeleton className="h-[270px]" />
+                  <Skel className="h-[270px]" />
                 ) : chart === "cost" ? (
                   <TimeChart key="cost" rows={metricRows(s, { cost: (m) => m.cost })} previous={s?.previous && metricRows(s.previous, { cost: (m) => m.cost })} lines={[{ key: "cost", label: "Расходы", color: "var(--waiting)" }]} step={step} format={fmt.rub} axisFormat={fmt.rubAxis} onPick={(t) => open({}, { t, step })} />
                 ) : (
@@ -106,7 +106,7 @@ function OverviewPage() {
                 )}
               </ChartCard>
               <ChartCard index={5} title="Решения шлюза" hint="Куда направлены запросы после проверки">
-                {total.isLoading ? <Skeleton className="h-[200px]" /> : <Donut centerLabel="запросов" format={fmt.short} slices={decisions.map((d) => ({ key: d, label: decisionLabel[d], value: t ? decisionMetric[d](t) : 0, color: decisionColor[d] }))} onPick={(k) => open({ decision: k })} />}
+                {total.isLoading ? <Skel className="h-[200px]" /> : <Donut centerLabel="запросов" format={fmt.short} slices={decisions.map((d) => ({ key: d, label: decisionLabel[d], value: t ? decisionMetric[d](t) : 0, color: decisionColor[d] }))} onPick={(k) => open({ decision: k })} />}
               </ChartCard>
             </div>
 
@@ -128,7 +128,7 @@ function OverviewPage() {
                 }
               >
                 {tops.isLoading ? (
-                  <Skeleton className="h-[200px]" />
+                  <Skel className="h-[200px]" />
                 ) : (
                   <BarList
                     key={top}
@@ -175,7 +175,7 @@ function ModelsCard({ index, series }: { index: number; series?: Series }) {
   return (
     <ChartCard index={index} title="Состояние моделей" hint="Сейчас и за выбранный период" flush>
       {q.isLoading ? (
-        <Skeleton className="m-4 h-[200px]" />
+        <Skel className="m-4 h-[200px]" />
       ) : models.length === 0 ? (
         <ChartEmpty height={160}>Модели не настроены</ChartEmpty>
       ) : (
@@ -211,7 +211,7 @@ function AlertsCard({ index }: { index: number }) {
   return (
     <ChartCard index={index} title="Последние оповещения" actions={rows.length > 0 && <Pill tone="orange">{rows.length}</Pill>}>
       {q.isLoading ? (
-        <Skeleton className="h-[200px]" />
+        <Skel className="h-[200px]" />
       ) : rows.length === 0 ? (
         <div className="flex h-[160px] flex-col items-center justify-center gap-2 text-13 text-muted-foreground">
           <Bell className="size-5" />

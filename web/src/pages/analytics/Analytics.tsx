@@ -5,7 +5,7 @@ import { ChartCard, ChartEmpty } from "../../components/charts/Card";
 import { BarList, Donut, HourHeatmap, YearCalendar } from "../../components/charts/Parts";
 import { groupLabel, groupRows, metricRows, TimeChart } from "../../components/charts/TimeChart";
 import { classColor, colorAt, decisionColor, fmt, otherColor } from "../../components/charts/theme";
-import { Button, ErrorNote, Page, Tabs } from "../../components/ui";
+import { Button, ErrorNote, Menu, Page, Switch, Tabs, Tooltip } from "../../components/kit";
 import type { DataClass, Decision } from "../../lib/api";
 import { classes, classLabel, decisionLabel, decisions } from "../../lib/labels";
 import { useSession } from "../../lib/session";
@@ -13,7 +13,7 @@ import { cn } from "../../lib/utils";
 import { analyticsApi, type Filter, type GroupBy, type GroupRow, type Metrics, type Series, type SeriesQuery } from "./api";
 import { DAY, range, stepFor, usePeriod, type Period } from "./period";
 import { groupOptions, Kpi, useFacets, useJournalLink, useParam, useSeries } from "./shared";
-import { Hint, Menu, PeriodPicker, QueryBoundary, Select, Skeleton, Switch } from "./ui";
+import { FilterSelect, PeriodPicker, QueryBoundary, Skel } from "./ui";
 
 const tabs = [
   { value: "spend", label: "Расходы" },
@@ -93,14 +93,11 @@ function AnalyticsPage() {
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          {user.role !== "lead" && <Select label="Команда" all="Все команды" value={team} onChange={setTeam} options={(facets?.teams ?? []).map((v) => ({ value: v, label: v }))} />}
-          <Select label="Проект" all="Все проекты" value={project} onChange={setProject} options={(facets?.projects ?? []).map((v) => ({ value: v, label: v }))} />
-          <Select label="Модель" all="Все модели" value={model} onChange={setModel} options={(facets?.models ?? []).map((v) => ({ value: v, label: v }))} />
-          <Select label="Ключ" all="Все ключи" value={keyId} onChange={setKeyId} options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
-          <label className="ml-auto flex items-center gap-2 text-13 text-muted-foreground">
-            <Switch checked={compare} onChange={(v) => setCmp(v ? "1" : "0")} label="Сравнение с прошлым периодом" />
-            Сравнить с прошлым периодом
-          </label>
+          {user.role !== "lead" && <FilterSelect label="Команда" all="Все команды" value={team} onChange={setTeam} options={(facets?.teams ?? []).map((v) => ({ value: v, label: v }))} />}
+          <FilterSelect label="Проект" all="Все проекты" value={project} onChange={setProject} options={(facets?.projects ?? []).map((v) => ({ value: v, label: v }))} />
+          <FilterSelect label="Модель" all="Все модели" value={model} onChange={setModel} options={(facets?.models ?? []).map((v) => ({ value: v, label: v }))} />
+          <FilterSelect label="Ключ" all="Все ключи" value={keyId} onChange={setKeyId} options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
+          <Switch className="ml-auto items-center" checked={compare} onChange={(v) => setCmp(v ? "1" : "0")} label="Сравнить с прошлым периодом" />
         </div>
         <Tabs value={tab} onChange={setTab} items={tabs} className="border-b border-border pb-2" />
         <ErrorNote>{total.error instanceof Error ? total.error.message : ""}</ErrorNote>
@@ -130,7 +127,7 @@ function spark(s: Series | undefined, pick: (m: Metrics) => number) {
 function GroupSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const facets = useFacets();
   const tags = (facets?.tag_keys ?? []).map((k) => ({ value: `tag:${k}`, label: `По метке «${k}»` }));
-  return <Select label="Разрез" value={value} onChange={onChange} options={[...groupOptions, ...tags]} className="h-7" />;
+  return <FilterSelect label="Разрез" value={value} onChange={onChange} options={[...groupOptions, ...tags]} className="h-7" />;
 }
 
 // useGrouped — ряд с разрезом; отбор по метке считается по журналу, остальное по свёртке.
@@ -171,7 +168,7 @@ function Spend(c: Ctx) {
         <TimeChart rows={metricRows(c.total, { cost: (m) => m.cost })} previous={prevRows(c, { cost: (m) => m.cost })} lines={[{ key: "cost", label: "Расходы", color: "var(--external)" }]} step={c.base.step!} format={fmt.rub} axisFormat={fmt.rubAxis} onPick={(t) => c.open({}, { t, step: c.base.step! })} />
       </ChartCard>
       <ChartCard index={5} title="Из чего складываются расходы" hint="Столбцы с накоплением: первые шесть значений разреза и прочие" actions={<GroupSelect value={group} onChange={setGroup} />}>
-        {grouped.isLoading ? <Skeleton className="h-[270px]" /> : <TimeChart kind="bar" stacked rows={rows} lines={lines} step={c.base.step!} format={fmt.rub} axisFormat={fmt.rubAxis} onPick={(t, key) => pickGroup(c, group, key, t)} />}
+        {grouped.isLoading ? <Skel className="h-[270px]" /> : <TimeChart kind="bar" stacked rows={rows} lines={lines} step={c.base.step!} format={fmt.rub} axisFormat={fmt.rubAxis} onPick={(t, key) => pickGroup(c, group, key, t)} />}
       </ChartCard>
       <div className={grid2}>
         <ChartCard index={6} title="Доли расходов" hint="Нажмите на долю, чтобы открыть её запросы">
@@ -182,7 +179,7 @@ function Spend(c: Ctx) {
         </ChartCard>
       </div>
       <ChartCard index={8} title="Расходы по дням за год" hint="Чем насыщеннее клетка, тем больше потрачено. Нажатие открывает журнал за этот день.">
-        {year.data ? <YearCalendar points={year.data.points} to={year.data.to} pick={(m) => m.cost} format={fmt.rub} unit="Расходы" color="var(--external)" onPick={(day) => c.open({ from: `${day}T00:00:00Z`, to: new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString() })} /> : <Skeleton className="h-[150px]" />}
+        {year.data ? <YearCalendar points={year.data.points} to={year.data.to} pick={(m) => m.cost} format={fmt.rub} unit="Расходы" color="var(--external)" onPick={(day) => c.open({ from: `${day}T00:00:00Z`, to: new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString() })} /> : <Skel className="h-[150px]" />}
       </ChartCard>
     </>
   );
@@ -226,7 +223,7 @@ function Usage(c: Ctx) {
       </ChartCard>
       <div className={grid2}>
         <ChartCard index={5} title="Запросы по разрезу" actions={<GroupSelect value={group} onChange={setGroup} />}>
-          {grouped.isLoading ? <Skeleton className="h-[270px]" /> : <TimeChart kind="bar" stacked rows={rows} lines={lines} step={c.base.step!} format={fmt.count} axisFormat={fmt.short} onPick={(t, key) => pickGroup(c, group, key, t)} />}
+          {grouped.isLoading ? <Skel className="h-[270px]" /> : <TimeChart kind="bar" stacked rows={rows} lines={lines} step={c.base.step!} format={fmt.count} axisFormat={fmt.short} onPick={(t, key) => pickGroup(c, group, key, t)} />}
         </ChartCard>
         <ChartCard index={6} title="Токены" hint="На входе и на выходе">
           <TimeChart
@@ -245,14 +242,14 @@ function Usage(c: Ctx) {
       </div>
       <div className={grid2}>
         <ChartCard index={7} title="Когда работают с моделями" hint={`День недели × час, местное время${hourly.clipped ? "; последние 60 дней периода" : ""}`}>
-          {hourly.data ? <HourHeatmap points={hourly.data.points} pick={(m) => m.requests} format={fmt.count} unit="Запросы" /> : <Skeleton className="h-[220px]" />}
+          {hourly.data ? <HourHeatmap points={hourly.data.points} pick={(m) => m.requests} format={fmt.count} unit="Запросы" /> : <Skel className="h-[220px]" />}
         </ChartCard>
         <ChartCard index={8} title="Команды по числу запросов">
           <BarList format={fmt.count} rows={bars(teams.data, (m) => m.requests, (g) => fmt.rub(g.cost))} onPick={(k) => c.open({ team: k })} color="var(--local)" />
         </ChartCard>
       </div>
       <ChartCard index={9} title="Активность по дням за год" hint="Число запросов в день. Нажатие открывает журнал за этот день.">
-        {year.data ? <YearCalendar points={year.data.points} to={year.data.to} pick={(m) => m.requests} format={fmt.count} unit="Запросы" onPick={(day) => c.open({ from: `${day}T00:00:00Z`, to: new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString() })} /> : <Skeleton className="h-[150px]" />}
+        {year.data ? <YearCalendar points={year.data.points} to={year.data.to} pick={(m) => m.requests} format={fmt.count} unit="Запросы" onPick={(day) => c.open({ from: `${day}T00:00:00Z`, to: new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString() })} /> : <Skel className="h-[150px]" />}
       </ChartCard>
     </>
   );
@@ -341,7 +338,7 @@ interface Column {
 }
 
 function Table({ rows, columns, loading, onPick }: { rows: GroupRow[]; columns: Column[]; loading?: boolean; onPick?: (g: GroupRow) => void }) {
-  if (loading) return <Skeleton className="m-4 h-32" />;
+  if (loading) return <Skel className="m-4 h-32" />;
   if (!rows.length) return <ChartEmpty height={120} />;
   const maxes = columns.map((col) => (col.bar ? Math.max(...rows.map(col.bar), 1e-9) : 0));
   return (
@@ -433,7 +430,7 @@ function Security(c: Ctx) {
           />
         </ChartCard>
         <ChartCard index={8} title="Когда случаются блокировки" hint={`День недели × час, местное время${hourly.clipped ? "; последние 60 дней периода" : ""}`}>
-          {hourly.data ? <HourHeatmap points={hourly.data.points} pick={(m) => m.blocked} format={fmt.count} unit="Блокировки" color="var(--block)" /> : <Skeleton className="h-[220px]" />}
+          {hourly.data ? <HourHeatmap points={hourly.data.points} pick={(m) => m.blocked} format={fmt.count} unit="Блокировки" color="var(--block)" /> : <Skel className="h-[220px]" />}
         </ChartCard>
       </div>
       <div className={grid2}>
@@ -467,7 +464,7 @@ function Reliability(c: Ctx) {
       </ChartCard>
       <div className={grid2}>
         <ChartCard index={5} title="Сбои по моделям">
-          {byModel.isLoading ? <Skeleton className="h-[230px]" /> : <TimeChart kind="bar" stacked height={200} rows={rows} lines={lines} step={c.base.step!} format={fmt.count} onPick={(t, key) => c.open({ status: "5xx", ...(key && key !== "__other__" ? { model: key } : {}) }, { t, step: c.base.step! })} />}
+          {byModel.isLoading ? <Skel className="h-[230px]" /> : <TimeChart kind="bar" stacked height={200} rows={rows} lines={lines} step={c.base.step!} format={fmt.count} onPick={(t, key) => c.open({ status: "5xx", ...(key && key !== "__other__" ? { model: key } : {}) }, { t, step: c.base.step! })} />}
         </ChartCard>
         <ChartCard index={6} title="Резервные переходы и отключения" hint="Сколько запросов обслужила резервная модель и сколько застали основную отключённой">
           <TimeChart
@@ -483,7 +480,7 @@ function Reliability(c: Ctx) {
           />
         </ChartCard>
       </div>
-      <ChartCard index={7} title="Надёжность по моделям" flush actions={<Hint text="Доля сбоев считается от всех запросов к модели за период"><span className="cursor-help text-12 text-muted-foreground underline decoration-dotted">как считается</span></Hint>}>
+      <ChartCard index={7} title="Надёжность по моделям" flush actions={<Tooltip content="Доля сбоев считается от всех запросов к модели за период"><span className="cursor-help text-12 text-muted-foreground underline decoration-dotted">как считается</span></Tooltip>}>
         <Table
           loading={models.isLoading}
           rows={models.data?.groups.filter((g) => g.key !== "__other__") ?? []}

@@ -4,14 +4,15 @@ import { ArrowRight, Download, GitBranch, ListFilter, RefreshCw, ScrollText, Sea
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { decisionColor, fmt } from "../components/charts/theme";
-import { Button, CopyButton, DecisionPill, Empty, ErrorNote, Input, Page, Pill, Segmented, Spinner } from "../components/ui";
+import { Button, CopyButton, EmptyState, ErrorNote, Input, Page, Pill, Popover, Segmented, Sheet, Spinner, Tooltip } from "../components/kit";
+import { DecisionPill } from "../components/ui";
 import { classes, classLabel, decisionLabel, decisions, errorLabel, reasonLabel, ruleLabel } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { cn, duration, fmtDateTime, num, plural, rub } from "../lib/utils";
 import { analyticsApi, type AgentSession, type Filter, type JournalItem, type SessionStep } from "./analytics/api";
 import { range, usePeriod } from "./analytics/period";
 import { useFacets } from "./analytics/shared";
-import { Chip, Hint, PeriodPicker, Popover, QueryBoundary, Select, Sheet, Skeleton } from "./analytics/ui";
+import { Chip, FilterSelect, PeriodPicker, QueryBoundary, Skel } from "./analytics/ui";
 
 export function Journal() {
   return (
@@ -110,11 +111,11 @@ function JournalPage() {
       actions={
         <>
           <PeriodPicker period={period} onChange={setPeriod} />
-          <Hint text="Выгрузить отобранные записи в CSV">
+          <Tooltip content="Выгрузить отобранные записи в CSV">
             <Button variant="outline" size="icon" aria-label="Выгрузить в CSV" onClick={() => analyticsApi.journalCSV(filter)}>
               <Download />
             </Button>
-          </Hint>
+          </Tooltip>
           <Button variant="outline" size="icon" aria-label="Обновить" onClick={() => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "journal" || q.queryKey[0] === "sessions" })}>
             <RefreshCw />
           </Button>
@@ -139,15 +140,15 @@ function JournalPage() {
           </Button>
         </div>
         <div className={cn("flex-wrap items-center gap-2 sm:flex", showFilters ? "grid grid-cols-2" : "hidden")}>
-          <Select label="Решение" all="Все решения" value={f.values.decision} onChange={(v) => f.set("decision", v)} options={decisions.map((d) => ({ value: d, label: decisionLabel[d], dot: decisionColor[d] }))} />
-          <Select label="Статус" all="Любой статус" value={f.values.status} onChange={(v) => f.set("status", v)} options={statusOptions} />
-          <Select label="Зона" all="Любая зона" value={f.values.zone} onChange={(v) => f.set("zone", v)} options={zoneOptions} />
-          <Select label="Находки" all="Любые находки" value={f.values.class} onChange={(v) => f.set("class", v)} options={classes.map((c) => ({ value: c, label: classLabel[c] }))} />
-          {user.role !== "lead" && <Select label="Команда" all="Все команды" value={f.values.team} onChange={(v) => f.set("team", v)} options={opts(facets?.teams)} />}
-          <Select label="Проект" all="Все проекты" value={f.values.project} onChange={(v) => f.set("project", v)} options={opts(facets?.projects)} />
-          <Select label="Ключ" all="Все ключи" value={f.values.key_id} onChange={(v) => f.set("key_id", v)} options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
-          <Select label="Модель" all="Все модели" value={f.values.model} onChange={(v) => f.set("model", v)} options={opts(facets?.models)} />
-          <Select label="Поставщик" all="Все поставщики" value={f.values.provider} onChange={(v) => f.set("provider", v)} options={opts(facets?.providers)} />
+          <FilterSelect label="Решение" all="Все решения" value={f.values.decision} onChange={(v) => f.set("decision", v)} options={decisions.map((d) => ({ value: d, label: decisionLabel[d], dot: decisionColor[d] }))} />
+          <FilterSelect label="Статус" all="Любой статус" value={f.values.status} onChange={(v) => f.set("status", v)} options={statusOptions} />
+          <FilterSelect label="Зона" all="Любая зона" value={f.values.zone} onChange={(v) => f.set("zone", v)} options={zoneOptions} />
+          <FilterSelect label="Находки" all="Любые находки" value={f.values.class} onChange={(v) => f.set("class", v)} options={classes.map((c) => ({ value: c, label: classLabel[c] }))} />
+          {user.role !== "lead" && <FilterSelect label="Команда" all="Все команды" value={f.values.team} onChange={(v) => f.set("team", v)} options={opts(facets?.teams)} />}
+          <FilterSelect label="Проект" all="Все проекты" value={f.values.project} onChange={(v) => f.set("project", v)} options={opts(facets?.projects)} />
+          <FilterSelect label="Ключ" all="Все ключи" value={f.values.key_id} onChange={(v) => f.set("key_id", v)} options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
+          <FilterSelect label="Модель" all="Все модели" value={f.values.model} onChange={(v) => f.set("model", v)} options={opts(facets?.models)} />
+          <FilterSelect label="Поставщик" all="Все поставщики" value={f.values.provider} onChange={(v) => f.set("provider", v)} options={opts(facets?.providers)} />
           <TagFilter keys={facets?.tag_keys ?? []} onAdd={f.addTag} />
         </div>
         {active > 0 && (
@@ -249,7 +250,7 @@ function TagFilter({ keys, onAdd }: { keys: string[]; onAdd: (tag: string) => vo
           }}
         >
           <div className="text-12 text-muted-foreground">Запросы с меткой из заголовка X-Uzel-Tags</div>
-          <Select label="Ключ метки" value={k} onChange={setKey} options={keys.map((v) => ({ value: v, label: v }))} className="w-full" />
+          <FilterSelect label="Ключ метки" value={k} onChange={setKey} options={keys.map((v) => ({ value: v, label: v }))} className="w-full" />
           <Input aria-label="Значение метки" placeholder="Значение; пусто — любое" value={value} onChange={(e) => setValue(e.target.value)} className="w-full" maxLength={64} />
           <Button type="submit" className="w-full">
             Добавить в отбор
@@ -323,11 +324,11 @@ function Requests({ filter, filtered, onOpen }: { filter: Filter; filtered: bool
         {q.isLoading ? (
           <div className="space-y-2 p-4">
             {Array.from({ length: 10 }, (_, i) => (
-              <Skeleton key={i} className="h-7" />
+              <Skel key={i} className="h-7" />
             ))}
           </div>
         ) : rows.length === 0 ? (
-          <Empty icon={<ScrollText />} title="Записей нет" hint={filtered ? "Под выбранные условия ничего не подходит. Измените отбор или период." : "За этот период запросов не было."} />
+          <EmptyState icon={<ScrollText />} title="Записей нет" hint={filtered ? "Под выбранные условия ничего не подходит. Измените отбор или период." : "За этот период запросов не было."} />
         ) : (
           <div ref={box} className={cn("overflow-y-auto overscroll-contain transition-opacity", q.isPlaceholderData && "opacity-60")} style={{ height: "max(420px, calc(100dvh - 330px))" }}>
             <div className="relative" style={{ height: v.getTotalSize() }}>
@@ -482,12 +483,12 @@ function RequestSheet({ row, onClose, onSession, onTag }: { row: JournalItem | n
                   <div className="mb-1.5 text-13 font-medium">Метки</div>
                   <div className="flex flex-wrap gap-1.5">
                     {tags.map(([k, v]) => (
-                      <Hint key={k} text="Отобрать запросы с этой меткой">
+                      <Tooltip key={k} content="Отобрать запросы с этой меткой">
                         <button type="button" onClick={() => onTag(`${k}=${v}`)} className="inline-flex h-6 items-center rounded-md bg-accent px-2 font-mono text-11 hover:bg-tint">
                           <span className="text-muted-foreground">{k}=</span>
                           {v}
                         </button>
-                      </Hint>
+                      </Tooltip>
                     ))}
                   </div>
                 </div>
@@ -582,12 +583,12 @@ function Sessions({ filter, filtered, onOpen }: { filter: Filter; filtered: bool
       {q.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-[72px] rounded-xl" />
+            <Skel key={i} className="h-[72px] rounded-xl" />
           ))}
         </div>
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-border bg-card">
-          <Empty icon={<Workflow />} title="Сеансов нет" hint={filtered ? "Под выбранные условия ничего не подходит." : "Сеанс появится, когда агент пришлёт несколько запросов с одним заголовком X-Uzel-Session."} />
+          <EmptyState icon={<Workflow />} title="Сеансов нет" hint={filtered ? "Под выбранные условия ничего не подходит." : "Сеанс появится, когда агент пришлёт несколько запросов с одним заголовком X-Uzel-Session."} />
         </div>
       ) : (
         <div className={cn("space-y-2 transition-opacity", q.isPlaceholderData && "opacity-60")}>
@@ -642,9 +643,9 @@ function SessionSheet({ id, onClose, onStep }: { id: string; onClose: () => void
   const start = d ? new Date(d.started).getTime() : 0;
   const wall = Math.max(d?.wall_ms ?? 0, 1);
   return (
-    <Sheet wide open={!!id} onOpenChange={(v) => !v && onClose()} title="Сеанс агента" description={shown}>
+    <Sheet className="sm:max-w-[620px]" open={!!id} onOpenChange={(v) => !v && onClose()} title="Сеанс агента" description={shown}>
       <ErrorNote>{q.error instanceof Error ? q.error.message : ""}</ErrorNote>
-      {q.isLoading && <Skeleton className="h-64" />}
+      {q.isLoading && <Skel className="h-64" />}
       {d && (
         <div className="space-y-5">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-13 sm:grid-cols-4">

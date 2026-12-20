@@ -41,7 +41,6 @@ export function Legend({ items, hidden, onToggle, className }: { items: { key: s
             type="button"
             disabled={!onToggle}
             aria-pressed={!off}
-            title={onToggle ? (off ? "Показать ряд" : "Скрыть ряд") : undefined}
             onClick={() => onToggle?.(i.key)}
             className={cn("inline-flex h-6 max-w-full items-center gap-1.5 rounded-md px-1.5 text-12 transition-opacity enabled:hover:bg-accent", off ? "text-disabled line-through opacity-60" : "text-muted-foreground")}
           >

@@ -5,7 +5,7 @@ import { Sparkline } from "../../components/charts/TimeChart";
 import { cn } from "../../lib/utils";
 import { analyticsApi, query, type AlertKind, type Filter, type SeriesQuery, type Step } from "./api";
 import { stepMs } from "./period";
-import { Delta, Skeleton } from "./ui";
+import { Delta, Skel } from "./ui";
 
 export function useSeries(q: SeriesQuery, enabled = true) {
   return useQuery({ queryKey: ["series", q], queryFn: () => analyticsApi.series(q), placeholderData: keepPreviousData, enabled });
@@ -60,7 +60,7 @@ export function Kpi({ label, value, now, before, good, hint, spark, color, index
           <span className="truncate">{label}</span>
         </div>
         {loading ? (
-          <Skeleton className="mt-2 h-7 w-24" />
+          <Skel className="mt-2 h-7 w-24" />
         ) : (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-24 font-medium tabular-nums">{value}</span>

@@ -1,13 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bell, BellOff, CheckCircle2, Clock, Coins, MoreHorizontal, Pencil, Plus, Send, ShieldAlert, Trash2, Wallet, Webhook, XCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Button, Confirm, CopyButton, Dialog, Empty, ErrorNote, Field, Input, Page, Pill, Spinner, Tabs } from "../../components/ui";
+import { Button, ConfirmDialog, CopyButton, Dialog, EmptyState, ErrorNote, Field, Input, Menu, Page, Pill, Spinner, Switch, Tabs, Tooltip, toast } from "../../components/kit";
 import { scopeLabel } from "../../lib/labels";
 import { useSession } from "../../lib/session";
 import { cn, fmtDateTime, num, rub } from "../../lib/utils";
 import { analyticsApi, type AlertEvent, type AlertKind, type AlertRule, type AlertRuleInput } from "./api";
 import { kindLabel, useFacets, useParam } from "./shared";
-import { Hint, Menu, QueryBoundary, Select, Skeleton, Switch } from "./ui";
+import { FilterSelect, QueryBoundary, Skel } from "./ui";
 
 export function Alerts() {
   return (
@@ -52,15 +52,14 @@ function AlertsPage() {
   const [editing, setEditing] = useState<AlertRule | "new" | null>(null);
   const [removing, setRemoving] = useState<AlertRule | null>(null);
   const [secret, setSecret] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("alert-") });
 
   const toggle = useMutation({ mutationFn: (r: AlertRule) => analyticsApi.updateRule(r.id, { enabled: !r.enabled }), onSuccess: refresh });
   const test = useMutation({
     mutationFn: (r: AlertRule) => analyticsApi.testRule(r.id),
-    onSuccess: (res) => setNote(res.ok ? { ok: true, text: "Проверочное оповещение доставлено на веб-хук." } : { ok: false, text: `Веб-хук не принял оповещение: ${res.error}` }),
-    onError: (e) => setNote({ ok: false, text: e instanceof Error ? e.message : String(e) }),
+    onSuccess: (res) => (res.ok ? toast.success("Проверочное оповещение доставлено на веб-хук") : toast.error(`Веб-хук не принял оповещение: ${res.error}`)),
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
 
   const list = rules.data?.rules ?? [];
@@ -88,25 +87,16 @@ function AlertsPage() {
           ]}
         />
         <ErrorNote>{rules.error instanceof Error ? rules.error.message : ""}</ErrorNote>
-        {note && (
-          <div role="status" className={cn("fade-in flex items-center gap-2 rounded-lg px-3 py-2 text-13", note.ok ? "bg-local/10 text-local" : "bg-block/10 text-block")}>
-            {note.ok ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
-            <span className="min-w-0 flex-1">{note.text}</span>
-            <button type="button" className="text-12 underline" onClick={() => setNote(null)}>
-              Скрыть
-            </button>
-          </div>
-        )}
         {tab === "rules" ? (
           rules.isLoading ? (
             <div className="space-y-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-[76px] rounded-xl" />
+                <Skel key={i} className="h-[76px] rounded-xl" />
               ))}
             </div>
           ) : list.length === 0 ? (
             <div className="rounded-xl border border-border bg-card">
-              <Empty icon={<Bell />} title="Правил пока нет" hint="Добавьте правило, чтобы узнавать о перерасходе, сбоях моделей и всплесках блокировок." action={write && <Button onClick={() => setEditing("new")}>Добавить правило</Button>} />
+              <EmptyState icon={<Bell />} title="Правил пока нет" hint="Добавьте правило, чтобы узнавать о перерасходе, сбоях моделей и всплесках блокировок." action={write && <Button onClick={() => setEditing("new")}>Добавить правило</Button>} />
             </div>
           ) : (
             <div className="space-y-2">
@@ -122,14 +112,14 @@ function AlertsPage() {
                         <span className="truncate text-14 font-medium">{r.name}</span>
                         {r.team && <Pill>{r.team}</Pill>}
                         {r.webhook_url && (
-                          <Hint text={r.webhook_url}>
+                          <Tooltip content={r.webhook_url}>
                             <span>
                               <Pill tone="blue">
                                 <Webhook className="size-3" />
                                 веб-хук
                               </Pill>
                             </span>
-                          </Hint>
+                          </Tooltip>
                         )}
                         {!r.enabled && <Pill>выключено</Pill>}
                       </div>
@@ -148,7 +138,7 @@ function AlertsPage() {
                     </div>
                     {write && (
                       <div className="flex shrink-0 items-center gap-1">
-                        <Switch checked={r.enabled} onChange={() => toggle.mutate(r)} label={r.enabled ? "Выключить правило" : "Включить правило"} />
+                        <Switch checked={r.enabled} onChange={() => toggle.mutate(r)} aria-label={r.enabled ? "Выключить правило" : "Включить правило"} />
                         <Menu
                           trigger={
                             <Button variant="ghost" size="icon" aria-label="Действия" className="text-muted-foreground">
@@ -195,7 +185,7 @@ function AlertsPage() {
           </div>
         </div>
       </Dialog>
-      <Confirm
+      <ConfirmDialog
         open={!!removing}
         onOpenChange={(v) => !v && setRemoving(null)}
         title="Удалить правило?"
@@ -242,14 +232,14 @@ export function EventRow({ e, index = 0, compact }: { e: AlertEvent; index?: num
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Pill>{eventValue(e)}</Pill>
             {e.team && <Pill>{e.team}</Pill>}
-            <Hint text={e.delivery === "failed" || e.delivery === "pending" ? `Попыток: ${e.attempts}${e.last_error ? `. Последняя ошибка: ${e.last_error}` : ""}${e.next_attempt && e.delivery === "pending" ? `. Следующая: ${fmtDateTime(e.next_attempt)}` : ""}` : e.delivered_at ? `Принято ${fmtDateTime(e.delivered_at)}, попыток: ${e.attempts}` : "У правила не задан веб-хук"}>
+            <Tooltip content={e.delivery === "failed" || e.delivery === "pending" ? `Попыток: ${e.attempts}${e.last_error ? `. Последняя ошибка: ${e.last_error}` : ""}${e.next_attempt && e.delivery === "pending" ? `. Следующая: ${fmtDateTime(e.next_attempt)}` : ""}` : e.delivered_at ? `Принято ${fmtDateTime(e.delivered_at)}, попыток: ${e.attempts}` : "У правила не задан веб-хук"}>
               <span>
                 <Pill tone={d.tone}>
                   {d.icon}
                   {d.label}
                 </Pill>
               </span>
-            </Hint>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -267,13 +257,13 @@ function History({ rules, rule, onRule }: { rules: AlertRule[]; rule: string; on
   const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <div className="space-y-3">
-      <Select label="Правило" all="Все правила" value={rule} onChange={onRule} options={rules.map((r) => ({ value: r.id, label: r.name }))} />
+      <FilterSelect label="Правило" all="Все правила" value={rule} onChange={onRule} options={rules.map((r) => ({ value: r.id, label: r.name }))} />
       <ErrorNote>{q.error instanceof Error ? q.error.message : ""}</ErrorNote>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {q.isLoading ? (
-          <Skeleton className="m-4 h-40" />
+          <Skel className="m-4 h-40" />
         ) : rows.length === 0 ? (
-          <Empty icon={<BellOff />} title="Срабатываний нет" hint="Когда условие правила выполнится, запись появится здесь." />
+          <EmptyState icon={<BellOff />} title="Срабатываний нет" hint="Когда условие правила выполнится, запись появится здесь." />
         ) : (
           <div className="divide-y divide-border-soft">
             {rows.map((e, i) => (
@@ -362,22 +352,22 @@ function RuleDialog({ target, webhooks, onClose, onSaved }: { target: AlertRule 
         </Field>
         {kind === "spend" && (
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Чей расход">
-              <Select label="Область" value={f.scope ?? "global"} onChange={(v) => set({ scope: v, subject: "" })} className="w-full" options={(lead ? ["team", "project", "key"] : ["global", "team", "project", "key", "owner"]).map((s) => ({ value: s, label: scopeLabel[s as keyof typeof scopeLabel] }))} />
+            <Field as="div" label="Чей расход">
+              <FilterSelect label="Область" value={f.scope ?? "global"} onChange={(v) => set({ scope: v, subject: "" })} className="w-full" options={(lead ? ["team", "project", "key"] : ["global", "team", "project", "key", "owner"]).map((s) => ({ value: s, label: scopeLabel[s as keyof typeof scopeLabel] }))} />
             </Field>
             {f.scope !== "global" && (
-              <Field label={scopeLabel[f.scope as keyof typeof scopeLabel] ?? "Значение"}>
+              <Field as="div" label={scopeLabel[f.scope as keyof typeof scopeLabel] ?? "Значение"}>
                 {f.scope === "key" ? (
-                  <Select label="Ключ" value={f.subject ?? ""} onChange={(v) => set({ subject: v })} className="w-full" options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
+                  <FilterSelect label="Ключ" value={f.subject ?? ""} onChange={(v) => set({ subject: v })} className="w-full" options={(facets?.keys ?? []).map((k) => ({ value: k.value, label: k.label || k.value }))} />
                 ) : subjects?.length ? (
-                  <Select label="Значение" value={f.subject ?? ""} onChange={(v) => set({ subject: v })} className="w-full" options={subjects.map((v) => ({ value: v, label: v }))} />
+                  <FilterSelect label="Значение" value={f.subject ?? ""} onChange={(v) => set({ subject: v })} className="w-full" options={subjects.map((v) => ({ value: v, label: v }))} />
                 ) : (
                   <Input value={f.subject ?? ""} onChange={(e) => set({ subject: e.target.value })} />
                 )}
               </Field>
             )}
-            <Field label="Период">
-              <Select
+            <Field as="div" label="Период">
+              <FilterSelect
                 label="Период"
                 value={f.period ?? "day"}
                 onChange={(v) => set({ period: v as "day" | "month" })}
@@ -395,8 +385,8 @@ function RuleDialog({ target, webhooks, onClose, onSaved }: { target: AlertRule 
             <Input required inputMode="decimal" value={String(f.threshold ?? "")} onChange={(e) => set({ threshold: e.target.value.replace(",", ".") as unknown as number })} />
           </Field>
           {kind === "error_rate" && (
-            <Field label="Модель" hint="Пусто — каждая модель отдельно">
-              <Select label="Модель" all="Любая модель" value={f.model ?? ""} onChange={(v) => set({ model: v })} className="w-full" options={(facets?.models ?? []).map((v) => ({ value: v, label: v }))} />
+            <Field as="div" label="Модель" hint="Пусто — каждая модель отдельно">
+              <FilterSelect label="Модель" all="Любая модель" value={f.model ?? ""} onChange={(v) => set({ model: v })} className="w-full" options={(facets?.models ?? []).map((v) => ({ value: v, label: v }))} />
             </Field>
           )}
           {windowed && (
@@ -415,8 +405,8 @@ function RuleDialog({ target, webhooks, onClose, onSaved }: { target: AlertRule 
             </Field>
           )}
           {!lead && kind !== "spend" && (
-            <Field label="Команда" hint="Пусто — вся установка">
-              <Select label="Команда" all="Все команды" value={f.team ?? ""} onChange={(v) => set({ team: v })} className="w-full" options={(facets?.teams ?? []).map((v) => ({ value: v, label: v }))} />
+            <Field as="div" label="Команда" hint="Пусто — вся установка">
+              <FilterSelect label="Команда" all="Все команды" value={f.team ?? ""} onChange={(v) => set({ team: v })} className="w-full" options={(facets?.teams ?? []).map((v) => ({ value: v, label: v }))} />
             </Field>
           )}
         </div>
