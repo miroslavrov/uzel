@@ -350,6 +350,9 @@ def style_body(doc):
 
 def build(out, pages=None, total="000"):
     ann, body, figs, tables = source()
+    def pl(n, one, few, many):
+        return "%d %s" % (n, one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many)
+    ann = ann.replace("{{PAGES}} страниц", pl(int(total), "страницу", "страницы", "страниц")).replace("{{FIGS}} рисунков", pl(figs, "рисунок", "рисунка", "рисунков")).replace("{{TABLES}} таблиц", pl(tables, "таблицу", "таблицы", "таблиц"))
     ann = ann.replace("{{PAGES}}", str(total)).replace("{{FIGS}}", str(figs)).replace("{{TABLES}}", str(tables))
     tmp = pathlib.Path(tempfile.mkdtemp())
     pandoc(ann + "\n\n# Содержание\n\nTOCMARK\n\n" + body, tmp / "b.docx")
