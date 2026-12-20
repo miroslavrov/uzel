@@ -137,3 +137,30 @@ func TestBadDictionary(t *testing.T) {
 		t.Error("ожидалась ошибка подсети")
 	}
 }
+
+func TestEvasions(t *testing.T) {
+	e, err := New(Dictionary{Domains: []string{"corp.example.ru"}, Codenames: []string{"Гранит"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{
+		"карта 4276.3800.1234.5679":              "card",
+		"открой jira[.]corp[.]example[.]ru":      "internal_domain",
+		"адрес wiki(.)corp[dot]example.ru":       "internal_domain",
+		"сроки запуска Гранита сдвинулись":       "codename",
+		"работаем над «Гранитом»":                "codename",
+		"гранитный карьер":                       "",
+		"password: L9kTNNk8NQ!688":               "keyword_secret",
+		"горячая линия, телефон 8 800 555-35-35": "",
+		"мой телефон 8 912 555-35-35":            "phone",
+		"версия 1.2.3.4 и адрес docs.example.ru": "",
+	} {
+		got := ""
+		if f := e.Scan(text); len(f) > 0 {
+			got = f[0].Rule
+		}
+		if got != want {
+			t.Errorf("%q: получено %q, ожидалось %q", text, got, want)
+		}
+	}
+}
