@@ -178,7 +178,7 @@ export const api = {
   policy: () => call<Policy>("GET", "/policy"),
   savePolicy: (p: Omit<Policy, "version">) => call<Policy>("PUT", "/policy", p),
   policyHistory: () => call<{ versions: PolicyVersion[] }>("GET", "/policy/history").then((r) => r.versions),
-  models: () => call<{ models: Model[]; mode: string; detector: boolean; egress: boolean }>("GET", "/models"),
+  models: () => call<{ models: Model[]; mode: string; detector: boolean; egress: boolean; states?: Record<string, "closed" | "open" | "half_open"> }>("GET", "/models"),
   budgets: () => call<{ budgets: Budget[] }>("GET", "/budgets").then((r) => r.budgets),
   createBudget: (b: { scope: Scope; subject: string; period: string; limit: number }) => call<Budget>("POST", "/budgets", b),
   deleteBudget: (id: string) => call<void>("DELETE", `/budgets/${id}`),
