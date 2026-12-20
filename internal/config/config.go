@@ -26,6 +26,7 @@ type Config struct {
 
 	DatabaseURL string `yaml:"-"`
 	AdminToken  string `yaml:"-"`
+	WebDir      string `yaml:"-"`
 }
 
 // Load читает файл настроек и переменные окружения.
@@ -54,6 +55,7 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("mode: допустимы %s и %s", ModeHybrid, ModeLocalOnly)
 	}
 	c.DatabaseURL = os.Getenv("UZEL_DATABASE_URL")
+	c.WebDir = os.Getenv("UZEL_WEB_DIR")
 	c.AdminToken = os.Getenv("UZEL_ADMIN_TOKEN")
 	if c.AdminToken == "" {
 		return nil, fmt.Errorf("не задана переменная UZEL_ADMIN_TOKEN")

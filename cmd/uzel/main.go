@@ -69,6 +69,7 @@ func run(path string, log *slog.Logger) error {
 		return err
 	}
 	gw := gateway.New(st, ch, reg, cfg.AdminToken, cfg.Mode, log)
+	gw.WebDir = cfg.WebDir
 
 	// Действует последняя версия политики из базы; файл задаёт только начальную.
 	pol := cfg.Policy
