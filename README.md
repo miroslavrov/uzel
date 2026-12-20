@@ -196,8 +196,8 @@ go run ./cmd/uzel-eval -seed 1 -n 50 -out docs/zamery.md
 
 ## Материалы диплома
 
-- [План пояснительной записки](docs/diplom/plan.md)
-- [Презентация](docs/diplom/prezentaciya.pptx) ([PDF](docs/diplom/prezentaciya.pdf))
+- [План пояснительной записки](docs/diplom/plan.md) — по структуре записки, защищённой на кафедре: шесть глав, служебные листы, приложения
+- [Презентация](docs/diplom/prezentaciya.pptx) ([PDF](docs/diplom/prezentaciya.pdf)) — 22 слайда; собирается из `docs/diplom/src/build.mjs`, снимки экранов в `docs/diplom/snimki/`
 - [Речь на защите и вероятные вопросы](docs/diplom/rech.md)
 
 ## Состояние
