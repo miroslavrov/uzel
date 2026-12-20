@@ -146,6 +146,24 @@ func NewSet(cfg Config, onChange func(model string, s State)) *Set {
 	return &Set{cfg: cfg, onChange: onChange, m: map[string]*Breaker{}}
 }
 
+// Configure меняет настройки всех предохранителей, не сбрасывая их состояние.
+func (s *Set) Configure(cfg Config) {
+	if cfg.Failures <= 0 {
+		cfg.Failures = 5
+	}
+	if cfg.OpenFor <= 0 {
+		cfg.OpenFor = 30 * time.Second
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = cfg
+	for _, b := range s.m {
+		b.mu.Lock()
+		b.cfg = cfg
+		b.mu.Unlock()
+	}
+}
+
 // For возвращает предохранитель модели.
 func (s *Set) For(model string) *Breaker {
 	s.mu.Lock()

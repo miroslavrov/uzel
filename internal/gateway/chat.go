@@ -157,7 +157,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 	out := &reply{w: w, api: api, model: rec.ModelRequested, masker: masker}
 	if !g.send(out, r, candidates, body, &rec) {
 		// Ни одна модель цепочки не приняла запрос: предохранители разомкнуты.
-		w.Header().Set("Retry-After", strconv.Itoa(g.res.BreakerOpenS))
+		w.Header().Set("Retry-After", strconv.Itoa(g.res().BreakerOpenS))
 		apiError(w, api, 503, "upstream_unavailable", "модель временно недоступна, повторите запрос позже")
 		rec.Status, rec.Error = 503, "circuit_open"
 	}
@@ -192,7 +192,7 @@ func (g *Gateway) send(out *reply, r *http.Request, chain []models.Model, body m
 		}
 		br := g.Breakers.For(m.ID)
 		lastModel := i == len(candidates)-1
-		for attempt := 0; attempt <= g.res.Retries; attempt++ {
+		for attempt := 0; attempt <= g.res().Retries; attempt++ {
 			if attempt > 0 && sleep(r.Context(), g.backoff(attempt)) != nil {
 				break
 			}
@@ -201,7 +201,7 @@ func (g *Gateway) send(out *reply, r *http.Request, chain []models.Model, body m
 				break
 			}
 			rec.ModelUsed, rec.Zone, rec.Fallback = m.ID, m.Zone, m.ID != chain[0].ID
-			res := g.forward(out, r, m, body, rec.Stream, lastModel, lastModel && attempt == g.res.Retries)
+			res := g.forward(out, r, m, body, rec.Stream, lastModel, lastModel && attempt == g.res().Retries)
 			switch {
 			case r.Context().Err() != nil:
 				// Клиент ушёл: о состоянии модели это ничего не говорит.
@@ -353,7 +353,7 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
 	reader := bufio.NewReaderSize(resp.Body, 64<<10)
-	idle := time.Duration(g.res.StreamIdleS) * time.Second
+	idle := time.Duration(g.res().StreamIdleS) * time.Second
 	watchdog := time.AfterFunc(idle, cancel)
 	defer watchdog.Stop()
 	for {
