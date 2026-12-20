@@ -147,6 +147,7 @@ export function PolicyPage() {
       <ErrorNote>{error}</ErrorNote>
 
       <Section title="Действия по классам данных">
+        <fieldset disabled={!admin} className="min-w-0">
         <Card className="divide-y divide-border">
           {classes.map((c) => (
             <Row key={c} label={classLabel[c]} hint={classHint[c]}>
@@ -154,12 +155,14 @@ export function PolicyPage() {
             </Row>
           ))}
         </Card>
+        </fieldset>
         <p className="mt-2 text-12 text-muted-foreground">
           «С маской»: найденные значения заменяются метками вида [[ИНН_1]], внешняя модель видит только метки, а в ответе значения возвращаются на место. Документ целиком меткой не заменить, поэтому для документов это действие работает как «Локально».
         </p>
       </Section>
 
       <Section title="Надёжность">
+        <fieldset disabled={!admin} className="min-w-0">
         <Card className="divide-y divide-border">
           <Row label="Если проверка не сработала" hint="Сбой проверки нельзя считать «чистым» запросом, поэтому отправка наружу здесь недоступна.">
             <Segmented
@@ -183,9 +186,11 @@ export function PolicyPage() {
             </Select>
           </Row>
         </Card>
+        </fieldset>
       </Section>
 
       <Section title="Словарь организации" description="Всё, что считается внутренними сведениями. Значение добавляется клавишей Enter.">
+        <fieldset disabled={!admin} className="min-w-0">
         <Card className="divide-y divide-border">
           {dictFields.map((f) => (
             <div key={f.key} className="space-y-2 px-4 py-3.5">
@@ -207,6 +212,7 @@ export function PolicyPage() {
             </div>
           ))}
         </Card>
+        </fieldset>
       </Section>
 
       <Section title="История версий" description="Каждое сохранение создаёт новую версию. Номер версии записывается в журнал вместе с решением.">
