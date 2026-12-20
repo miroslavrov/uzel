@@ -1,9 +1,11 @@
 import * as RD from "@radix-ui/react-dialog";
-import { BarChart3, Boxes, KeyRound, LogOut, Menu, Moon, ScrollText, ShieldCheck, Sun, Wallet } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { BarChart3, Boxes, KeyRound, KeySquare, LogOut, Menu, Moon, ScrollText, ShieldCheck, Sun, Users, Wallet } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "../lib/utils";
-import { Button } from "./ui";
+import { api } from "../lib/api";
+import { useSession } from "../lib/session";
+import { Button, Dialog, ErrorNote, Field, Input } from "./ui";
 
 const nav = [
   { to: "/", label: "Обзор", icon: BarChart3, end: true },
@@ -12,6 +14,7 @@ const nav = [
   { to: "/budgets", label: "Бюджеты", icon: Wallet },
   { to: "/policy", label: "Политика", icon: ShieldCheck },
   { to: "/models", label: "Модели", icon: Boxes },
+  { to: "/users", label: "Пользователи", icon: Users, admin: true },
 ];
 
 export function Logo({ className }: { className?: string }) {
@@ -41,7 +44,8 @@ function useTheme() {
   };
 }
 
-function Sidebar({ mode, theme, onLogout, onNavigate }: { mode: string; theme: ReturnType<typeof useTheme>; onLogout: () => void; onNavigate?: () => void }) {
+function Sidebar({ theme, onLogout, onNavigate, onPassword }: { theme: ReturnType<typeof useTheme>; onLogout: () => void; onNavigate?: () => void; onPassword: () => void }) {
+  const { user, mode, admin } = useSession();
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-bar shrink-0 items-center gap-2 px-3">
@@ -50,24 +54,33 @@ function Sidebar({ mode, theme, onLogout, onNavigate }: { mode: string; theme: R
         <span className="ml-auto rounded-md bg-accent px-1.5 py-0.5 text-11 font-medium text-muted-foreground">{mode === "local_only" ? "только локальные" : "гибридный"}</span>
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-        {nav.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end={n.end}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-13 touch:h-10 touch:text-14", isActive ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")
-            }
-          >
-            <n.icon className="size-4 shrink-0" />
-            {n.label}
-          </NavLink>
-        ))}
+        {nav
+          .filter((n) => admin || !n.admin)
+          .map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              onClick={onNavigate}
+              className={({ isActive }) => cn("flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-13 touch:h-10 touch:text-14", isActive ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
+            >
+              <n.icon className="size-4 shrink-0" />
+              {n.label}
+            </NavLink>
+          ))}
       </nav>
-      <div className="flex items-center gap-1 border-t border-border p-2">
+      <div className="border-t border-border px-4 pb-1 pt-3">
+        <div className="truncate text-13 font-medium">{user.name || user.login}</div>
+        <div className="truncate text-12 text-muted-foreground">
+          {user.login} · {admin ? "администратор" : "наблюдатель"}
+        </div>
+      </div>
+      <div className="flex items-center gap-1 p-2">
         <Button variant="ghost" className="flex-1 justify-start px-2.5 text-muted-foreground hover:text-foreground" onClick={onLogout}>
           <LogOut /> Выйти
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Сменить пароль" title="Сменить пароль" className="text-muted-foreground hover:text-foreground" onClick={onPassword}>
+          <KeySquare />
         </Button>
         <Button variant="ghost" size="icon" aria-label={theme.dark ? "Светлая тема" : "Тёмная тема"} className="text-muted-foreground hover:text-foreground" onClick={theme.toggle}>
           {theme.dark ? <Sun /> : <Moon />}
@@ -77,8 +90,9 @@ function Sidebar({ mode, theme, onLogout, onNavigate }: { mode: string; theme: R
   );
 }
 
-export function Shell({ mode, onLogout, children }: { mode: string; onLogout: () => void; children: ReactNode }) {
+export function Shell({ onLogout, children }: { onLogout: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState(false);
   // Тема одна на обе копии бокового меню: постоянную и выдвижную.
   const theme = useTheme();
   const location = useLocation();
@@ -87,7 +101,7 @@ export function Shell({ mode, onLogout, children }: { mode: string; onLogout: ()
   return (
     <div className="flex h-full">
       <aside className="hidden w-[232px] shrink-0 border-r border-border bg-sidebar md:block">
-        <Sidebar mode={mode} theme={theme} onLogout={onLogout} />
+        <Sidebar theme={theme} onLogout={onLogout} onPassword={() => setPassword(true)} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-bar shrink-0 items-center gap-2 border-b border-border px-2 md:hidden">
@@ -102,7 +116,15 @@ export function Shell({ mode, onLogout, children }: { mode: string; onLogout: ()
               <RD.Content className="drawer-in fixed inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] border-r border-border bg-sidebar outline-none">
                 <RD.Title className="sr-only">Разделы</RD.Title>
                 <RD.Description className="sr-only">Переход между разделами панели</RD.Description>
-                <Sidebar mode={mode} theme={theme} onLogout={onLogout} onNavigate={() => setOpen(false)} />
+                <Sidebar
+                  theme={theme}
+                  onLogout={onLogout}
+                  onNavigate={() => setOpen(false)}
+                  onPassword={() => {
+                    setOpen(false);
+                    setPassword(true);
+                  }}
+                />
               </RD.Content>
             </RD.Portal>
           </RD.Root>
@@ -113,6 +135,48 @@ export function Shell({ mode, onLogout, children }: { mode: string; onLogout: ()
           {children}
         </main>
       </div>
+      <Dialog open={password} onOpenChange={setPassword} title="Смена пароля" description="После смены пароля остальные ваши сеансы закроются.">
+        {password && <PasswordForm onDone={() => setPassword(false)} />}
+      </Dialog>
     </div>
+  );
+}
+
+function PasswordForm({ onDone }: { onDone: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.changePassword(current, next);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field label="Текущий пароль">
+        <Input type="password" required autoFocus autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </Field>
+      <Field label="Новый пароль" hint="Не короче 10 знаков.">
+        <Input type="password" required minLength={10} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+      </Field>
+      <ErrorNote>{error}</ErrorNote>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onDone}>
+          Отмена
+        </Button>
+        <Button type="submit" busy={busy}>
+          Сменить пароль
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -131,44 +131,121 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = "uzel-admin-token";
+export interface User {
+  id: string;
+  login: string;
+  name: string;
+  role: "admin" | "viewer";
+  disabled: boolean;
+  created_at: string;
+  self?: boolean;
+}
+export interface Session {
+  user: User;
+  mode: string;
+}
+export interface AdminEvent {
+  id: string;
+  time: string;
+  actor: string;
+  action: string;
+  target: string;
+  status: number;
+}
+
+// Токен доступа живёт только в памяти страницы. Токен обновления лежит в
+// cookie, недоступной сценариям; по нему страница получает новый токен доступа.
+let access = "";
 let onUnauthorized: () => void = () => {};
+let refreshing: Promise<Session | null> | null = null;
 
-export const auth = {
-  get: () => sessionStorage.getItem(TOKEN_KEY) ?? "",
-  set: (t: string) => sessionStorage.setItem(TOKEN_KEY, t),
-  clear: () => sessionStorage.removeItem(TOKEN_KEY),
-  onUnauthorized: (fn: () => void) => {
-    onUnauthorized = fn;
-  },
-};
-
-async function call<T>(method: string, path: string, body?: unknown, token = auth.get()): Promise<T> {
-  let resp: Response;
+async function raw(method: string, path: string, body?: unknown) {
   try {
-    resp = await fetch("/admin/api" + path, {
+    return await fetch("/admin/api" + path, {
       method,
-      headers: { Authorization: "Bearer " + token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      credentials: "same-origin",
+      headers: {
+        ...(access ? { Authorization: "Bearer " + access } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, "Шлюз недоступен. Проверьте соединение.");
   }
+}
+
+async function openSession(resp: Response): Promise<Session> {
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) throw new ApiError(resp.status, data?.error?.message ?? `Ошибка ${resp.status}`);
+  access = data.access_token;
+  return { user: data.user, mode: data.mode };
+}
+
+export const auth = {
+  login: async (login: string, password: string) => openSession(await raw("POST", "/auth/login", { login, password })),
+  // refresh возвращает сеанс или null, если войти нужно заново. Одновременные
+  // вызовы делят один запрос: токен обновления одноразовый.
+  refresh: () => {
+    refreshing ??= (async () => {
+      try {
+        for (let attempt = 0; ; attempt++) {
+          const resp = await raw("POST", "/auth/refresh");
+          if (resp.ok) return await openSession(resp);
+          // Другая вкладка могла обновить токен на мгновение раньше — cookie уже новая.
+          if (resp.status !== 401 || attempt > 0) return null;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      } catch {
+        return null;
+      } finally {
+        refreshing = null;
+      }
+    })();
+    return refreshing;
+  },
+  logout: async () => {
+    await raw("POST", "/auth/logout").catch(() => {});
+    access = "";
+  },
+  onUnauthorized: (fn: () => void) => {
+    onUnauthorized = fn;
+  },
+};
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let resp = await raw(method, path, body);
+  if (resp.status === 401 && (await auth.refresh())) resp = await raw(method, path, body);
   if (resp.status === 204) return undefined as T;
   const data = await resp.json().catch(() => null);
   if (!resp.ok) {
-    if (resp.status === 401 && token === auth.get() && token) onUnauthorized();
+    if (resp.status === 401) {
+      access = "";
+      onUnauthorized();
+    }
     throw new ApiError(resp.status, data?.error?.message ?? `Ошибка ${resp.status}`);
   }
   return data as T;
 }
 
 export const api = {
-  me: (token: string) => call<{ role: string; mode: string }>("GET", "/me", undefined, token),
+  changePassword: (current: string, next: string) => call<void>("PUT", "/me/password", { current, new: next }),
+  users: () => call<{ users: User[] }>("GET", "/users").then((r) => r.users),
+  createUser: (u: { login: string; name: string; role: string; password: string }) => call<{ user: User }>("POST", "/users", u),
+  updateUser: (
+    id: string,
+    u: Partial<{
+      name: string;
+      role: string;
+      disabled: boolean;
+      password: string;
+    }>,
+  ) => call<{ user: User }>("PATCH", `/users/${id}`, u),
+  deleteUser: (id: string) => call<void>("DELETE", `/users/${id}`),
+  events: () => call<{ events: AdminEvent[] }>("GET", "/events").then((r) => r.events),
   stats: (days: number) => call<Stats>("GET", `/stats?days=${days}`),
   keys: () => call<{ keys: Key[] }>("GET", "/keys").then((r) => r.keys),
-  createKey: (k: { name: string; owner: string; team: string; project: string; rpm: number; models: string[]; expires_at?: string }) =>
-    call<{ key: Key; secret: string }>("POST", "/keys", k),
+  createKey: (k: { name: string; owner: string; team: string; project: string; rpm: number; models: string[]; expires_at?: string }) => call<{ key: Key; secret: string }>("POST", "/keys", k),
   revokeKey: (id: string) => call<void>("DELETE", `/keys/${id}`),
   requests: (f: { decision?: string; key_id?: string; before?: string; limit?: number }) => {
     const q = new URLSearchParams();
@@ -178,7 +255,14 @@ export const api = {
   policy: () => call<Policy>("GET", "/policy"),
   savePolicy: (p: Omit<Policy, "version">) => call<Policy>("PUT", "/policy", p),
   policyHistory: () => call<{ versions: PolicyVersion[] }>("GET", "/policy/history").then((r) => r.versions),
-  models: () => call<{ models: Model[]; mode: string; detector: boolean; egress: boolean; states?: Record<string, "closed" | "open" | "half_open"> }>("GET", "/models"),
+  models: () =>
+    call<{
+      models: Model[];
+      mode: string;
+      detector: boolean;
+      egress: boolean;
+      states?: Record<string, "closed" | "open" | "half_open">;
+    }>("GET", "/models"),
   budgets: () => call<{ budgets: Budget[] }>("GET", "/budgets").then((r) => r.budgets),
   createBudget: (b: { scope: Scope; subject: string; period: string; limit: number }) => call<Budget>("POST", "/budgets", b),
   deleteBudget: (id: string) => call<void>("DELETE", `/budgets/${id}`),

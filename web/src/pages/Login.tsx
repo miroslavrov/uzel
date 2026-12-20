@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Logo } from "../components/Shell";
 import { Button, ErrorNote, Field, Input } from "../components/ui";
-import { api, ApiError, auth } from "../lib/api";
+import { auth, type Session } from "../lib/api";
 
-export function Login({ onLogin }: { onLogin: (mode: string) => void }) {
-  const [token, setToken] = useState("");
+export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -13,11 +14,9 @@ export function Login({ onLogin }: { onLogin: (mode: string) => void }) {
     setBusy(true);
     setError("");
     try {
-      const me = await api.me(token.trim());
-      auth.set(token.trim());
-      onLogin(me.mode);
+      onLogin(await auth.login(login.trim(), password));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? "Токен не подошёл." : err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -28,18 +27,22 @@ export function Login({ onLogin }: { onLogin: (mode: string) => void }) {
       <div className="rise w-full max-w-[360px]">
         <div className="mb-6 flex flex-col items-center text-center">
           <Logo className="mb-4 size-10" />
-          <h1 className="text-18 font-medium">Узел</h1>
-          <p className="mt-1 text-13 text-muted-foreground">Шлюз к языковым моделям: контроль данных, доступ и учёт</p>
+          <h1 className="text-18 font-medium">Вход в панель</h1>
+          <p className="mt-1 text-13 text-muted-foreground">Узел — шлюз к языковым моделям: контроль данных, доступ и учёт</p>
         </div>
         <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-l1">
-          <Field label="Токен администратора" hint="Задаётся переменной UZEL_ADMIN_TOKEN при запуске шлюза.">
-            <Input type="password" autoFocus autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Введите токен" />
+          <Field label="Логин">
+            <Input autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} placeholder="admin" />
+          </Field>
+          <Field label="Пароль">
+            <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           <ErrorNote>{error}</ErrorNote>
-          <Button type="submit" busy={busy} disabled={!token.trim()} className="w-full">
+          <Button type="submit" busy={busy} disabled={!login.trim() || !password} className="w-full">
             Войти
           </Button>
         </form>
+        <p className="mt-4 text-center text-12 text-muted-foreground">Учётную запись выдаёт администратор шлюза.</p>
       </div>
     </div>
   );

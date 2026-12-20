@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Card, Confirm, Dialog, Empty, ErrorNote, Field, Input, Loading, Meter, Page, Pill, Select } from "../components/ui";
 import { api, type Budget, type Key, type Scope } from "../lib/api";
 import { scopeLabel } from "../lib/labels";
+import { AdminOnly } from "../lib/session";
 import { useData } from "../lib/useData";
 import { percent, rub } from "../lib/utils";
 
@@ -20,9 +21,11 @@ export function Budgets() {
       title="Бюджеты"
       description="Предел расходов на внешние модели за сутки или месяц. Когда бюджет исчерпан, шлюз отклоняет запросы к внешним моделям, а локальные остаются доступны."
       actions={
-        <Button onClick={() => setCreating(true)}>
-          <Plus /> Добавить бюджет
-        </Button>
+        <AdminOnly>
+          <Button onClick={() => setCreating(true)}>
+            <Plus /> Добавить бюджет
+          </Button>
+        </AdminOnly>
       }
     >
       <ErrorNote>{budgets.error}</ErrorNote>
@@ -30,7 +33,16 @@ export function Budgets() {
         !budgets.error && <Loading />
       ) : budgets.data.length === 0 ? (
         <Card>
-          <Empty icon={<Wallet />} title="Бюджеты не заданы" hint="Сейчас расходы ничем не ограничены. Добавьте предел для всей установки, команды, проекта, владельца или отдельного ключа." action={<Button onClick={() => setCreating(true)}>Добавить бюджет</Button>} />
+          <Empty
+            icon={<Wallet />}
+            title="Бюджеты не заданы"
+            hint="Сейчас расходы ничем не ограничены. Добавьте предел для всей установки, команды, проекта, владельца или отдельного ключа."
+            action={
+              <AdminOnly>
+                <Button onClick={() => setCreating(true)}>Добавить бюджет</Button>
+              </AdminOnly>
+            }
+          />
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -47,9 +59,11 @@ export function Budgets() {
                     </div>
                   </div>
                   {over ? <Pill tone="red">Исчерпан</Pill> : near ? <Pill tone="orange">Почти исчерпан</Pill> : null}
-                  <Button variant="ghost" size="icon" aria-label="Удалить бюджет" className="-mr-1.5 -mt-1.5 text-muted-foreground hover:text-destructive" onClick={() => setDeleting(b)}>
-                    <Trash2 />
-                  </Button>
+                  <AdminOnly>
+                    <Button variant="ghost" size="icon" aria-label="Удалить бюджет" className="-mr-1.5 -mt-1.5 text-muted-foreground hover:text-destructive" onClick={() => setDeleting(b)}>
+                      <Trash2 />
+                    </Button>
+                  </AdminOnly>
                 </div>
                 <div className="mb-2 mt-4 flex items-baseline gap-2">
                   <span className="text-18 font-medium tabular-nums">{rub(b.spent)}</span>
@@ -104,7 +118,12 @@ function CreateBudget({ open, onOpenChange, keys, onCreated }: { open: boolean; 
     setBusy(true);
     setError("");
     try {
-      await api.createBudget({ scope, subject, period, limit: Number(limit.replace(",", ".")) });
+      await api.createBudget({
+        scope,
+        subject,
+        period,
+        limit: Number(limit.replace(",", ".")),
+      });
       setSubject("");
       setLimit("");
       onCreated();
