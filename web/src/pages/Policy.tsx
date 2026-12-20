@@ -79,7 +79,7 @@ function toDraft(p: Policy): Draft {
 }
 
 export function PolicyPage() {
-  const { admin } = useSession();
+  const admin = useSession().can("policy.write");
   const policy = useData(api.policy, []);
   const models = useData(api.models, []);
   const history = useData(api.policyHistory, []);

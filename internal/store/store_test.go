@@ -146,7 +146,7 @@ func suite(t *testing.T, s Store) {
 		t.Fatalf("расход ключа: %v", v)
 	}
 
-	st, err := s.Stats(ctx, from, now.Add(time.Second))
+	st, err := s.Stats(ctx, from, now.Add(time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 func (g *Gateway) adminListKeys(w http.ResponseWriter, r *http.Request) {
-	keys, err := g.Store.ListKeys(r.Context())
+	keys, err := g.teamKeys(r.Context(), actor(r))
 	if err != nil {
 		g.storageError(w, err)
 		return
@@ -35,7 +35,15 @@ func (g *Gateway) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_json", "некорректное тело запроса")
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name, in.Team = strings.TrimSpace(in.Name), strings.TrimSpace(in.Team)
+	// Руководитель выпускает ключи только своей команде.
+	if team := teamOf(actor(r)); team != "" {
+		if in.Team != "" && in.Team != team {
+			forbidden(w)
+			return
+		}
+		in.Team = team
+	}
 	if in.Name == "" {
 		writeError(w, 400, "invalid_request", "укажите название ключа")
 		return
@@ -66,7 +74,21 @@ func (g *Gateway) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
-	err := g.Store.RevokeKey(r.Context(), r.PathValue("id"))
+	// Чужой ключ для руководителя команды не существует: ответ тот же, что на неизвестный.
+	keys, err := g.teamKeys(r.Context(), actor(r))
+	if err != nil {
+		g.storageError(w, err)
+		return
+	}
+	found := false
+	for _, k := range keys {
+		found = found || k.ID == r.PathValue("id")
+	}
+	if !found {
+		writeError(w, 404, "not_found", "ключ не найден")
+		return
+	}
+	err = g.Store.RevokeKey(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, 404, "not_found", "ключ не найден")
 		return
@@ -82,7 +104,7 @@ func (g *Gateway) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) adminListRequests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.RequestFilter{KeyID: q.Get("key_id"), Decision: q.Get("decision")}
+	f := store.RequestFilter{KeyID: q.Get("key_id"), Decision: q.Get("decision"), Team: teamOf(actor(r))}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	if v := q.Get("before"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
@@ -110,6 +132,11 @@ func (g *Gateway) adminPutPolicy(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
 		writeError(w, 400, "invalid_json", "некорректное тело запроса: "+err.Error())
+		return
+	}
+	// Пустое тело не должно молча сбрасывать политику к значениям по умолчанию.
+	if len(p.Actions) == 0 {
+		writeError(w, 400, "invalid_policy", "в политике не заданы действия по классам данных")
 		return
 	}
 	// Сначала проверка на копии, затем сохранение, затем применение:
@@ -166,7 +193,7 @@ func (g *Gateway) adminStats(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
-	st, err := g.Store.Stats(r.Context(), from, now.Add(time.Second))
+	st, err := g.Store.Stats(r.Context(), from, now.Add(time.Second), teamOf(actor(r)))
 	if err != nil {
 		g.storageError(w, err)
 		return
@@ -199,9 +226,18 @@ func (g *Gateway) adminListBudgets(w http.ResponseWriter, r *http.Request) {
 		g.storageError(w, err)
 		return
 	}
+	team := teamOf(actor(r))
+	keys, err := g.teamKeys(r.Context(), actor(r))
+	if err != nil {
+		g.storageError(w, err)
+		return
+	}
 	out := make([]budgetView, 0, len(list))
 	now := time.Now()
 	for _, b := range list {
+		if !budgetVisible(b, team, keys) {
+			continue
+		}
 		spent, err := g.Store.Spend(r.Context(), b.Scope, b.Subject, b.PeriodStart(now))
 		if err != nil {
 			g.storageError(w, err)
@@ -239,6 +275,18 @@ func (g *Gateway) adminCreateBudget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "предел бюджета должен быть больше нуля")
 		return
 	}
+	// Бюджет команды задаёт администратор; руководитель делит его между ключами команды.
+	if team := teamOf(actor(r)); team != "" {
+		keys, err := g.teamKeys(r.Context(), actor(r))
+		if err != nil {
+			g.storageError(w, err)
+			return
+		}
+		if b.Scope != store.ScopeKey || !budgetVisible(b, team, keys) {
+			writeError(w, 403, "forbidden", "руководитель команды задаёт бюджеты только ключам своей команды")
+			return
+		}
+	}
 	b.ID, b.CreatedAt = store.NewID(), time.Now()
 	if err := g.Store.CreateBudget(r.Context(), b); err != nil {
 		g.storageError(w, err)
@@ -249,6 +297,26 @@ func (g *Gateway) adminCreateBudget(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) adminDeleteBudget(w http.ResponseWriter, r *http.Request) {
+	if team := teamOf(actor(r)); team != "" {
+		list, err := g.Store.ListBudgets(r.Context())
+		if err != nil {
+			g.storageError(w, err)
+			return
+		}
+		keys, err := g.teamKeys(r.Context(), actor(r))
+		if err != nil {
+			g.storageError(w, err)
+			return
+		}
+		own := false
+		for _, b := range list {
+			own = own || (b.ID == r.PathValue("id") && b.Scope == store.ScopeKey && budgetVisible(b, team, keys))
+		}
+		if !own {
+			writeError(w, 404, "not_found", "бюджет не найден")
+			return
+		}
+	}
 	err := g.Store.DeleteBudget(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, 404, "not_found", "бюджет не найден")

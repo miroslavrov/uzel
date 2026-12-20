@@ -15,16 +15,22 @@ import (
 var ErrConflict = errors.New("конфликт")
 
 const (
-	RoleAdmin  = "admin"
+	RoleAdmin = "admin"
+	// RoleSecurity — офицер безопасности: политика, журнал, действия в панели, отзыв ключей.
+	RoleSecurity = "security"
+	// RoleLead — руководитель команды: ключи, расходы и журнал своей команды.
+	RoleLead   = "lead"
 	RoleViewer = "viewer"
 )
 
 // User — учётная запись панели.
 type User struct {
-	ID           string    `json:"id"`
-	Login        string    `json:"login"`
-	Name         string    `json:"name"`
-	Role         string    `json:"role"`
+	ID    string `json:"id"`
+	Login string `json:"login"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+	// Team — команда руководителя; у остальных ролей пусто.
+	Team         string    `json:"team"`
 	PasswordHash string    `json:"-"`
 	Disabled     bool      `json:"disabled"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -261,17 +267,17 @@ func notFound(err error) error {
 	return err
 }
 
-const userCols = `id, login, name, role, password_hash, disabled, created_at`
+const userCols = `id, login, name, role, password_hash, disabled, created_at, team`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.PasswordHash, &u.Disabled, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.PasswordHash, &u.Disabled, &u.CreatedAt, &u.Team)
 	return u, notFound(err)
 }
 
 func (p *Postgres) CreateUser(ctx context.Context, u User) error {
-	_, err := p.db.Exec(ctx, `insert into users(`+userCols+`) values($1,$2,$3,$4,$5,$6,$7)`,
-		u.ID, u.Login, u.Name, u.Role, u.PasswordHash, u.Disabled, u.CreatedAt)
+	_, err := p.db.Exec(ctx, `insert into users(`+userCols+`) values($1,$2,$3,$4,$5,$6,$7,$8)`,
+		u.ID, u.Login, u.Name, u.Role, u.PasswordHash, u.Disabled, u.CreatedAt, u.Team)
 	return conflict(err)
 }
 
@@ -301,8 +307,8 @@ func (p *Postgres) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 func (p *Postgres) UpdateUser(ctx context.Context, u User) error {
-	tag, err := p.db.Exec(ctx, `update users set name=$2, role=$3, password_hash=$4, disabled=$5 where id=$1`,
-		u.ID, u.Name, u.Role, u.PasswordHash, u.Disabled)
+	tag, err := p.db.Exec(ctx, `update users set name=$2, role=$3, password_hash=$4, disabled=$5, team=$6 where id=$1`,
+		u.ID, u.Name, u.Role, u.PasswordHash, u.Disabled, u.Team)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

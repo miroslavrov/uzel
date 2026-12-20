@@ -2,7 +2,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Boxes, Check, Plus, Server, X } from "l
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, Card, Confirm, Dialog, Empty, ErrorNote, Field, Input, Loading, Page, Pill, Row, Section, Select } from "../components/ui";
 import { api, type Catalog, type CatalogModel, type Provider, type ProviderCheck, type Resilience } from "../lib/api";
-import { AdminOnly, useSession } from "../lib/session";
+import { Can, useSession } from "../lib/session";
 import { useData } from "../lib/useData";
 import { cn, rub } from "../lib/utils";
 
@@ -16,7 +16,7 @@ const keyLabel: Record<Provider["key"], { text: string; tone: "green" | "orange"
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function Models() {
-  const { admin } = useSession();
+  const admin = useSession().can("models.write");
   const status = useData(api.models, []);
   const catalog = useData(api.catalog, []);
   const [providerForm, setProviderForm] = useState<{ provider?: Provider } | null>(null);
@@ -92,11 +92,11 @@ export function Models() {
             title="Поставщики"
             description="Поставщик — это адрес API, совместимого с OpenAI, зона и ключ. Зона определяет, какие данные можно отправлять его моделям."
             actions={
-              <AdminOnly>
+              <Can perm="models.write">
                 <Button variant="outline" onClick={() => setProviderForm({})}>
                   <Plus /> Добавить поставщика
                 </Button>
-              </AdminOnly>
+              </Can>
             }
           >
             {c.providers.length === 0 ? (
@@ -125,7 +125,7 @@ export function Models() {
                           {res.ok ? `Поставщик отвечает${res.latency_ms !== undefined ? ` за ${res.latency_ms} мс` : ""}${res.note ? `: ${res.note}` : ""}` : (res.error ?? "Поставщик не отвечает")}
                         </div>
                       )}
-                      <AdminOnly>
+                      <Can perm="models.write">
                         <div className="mt-4 flex flex-wrap gap-2">
                           <Button variant="outline" busy={res === "busy"} onClick={() => check(p.id)}>
                             Проверить связь
@@ -137,7 +137,7 @@ export function Models() {
                             Удалить
                           </Button>
                         </div>
-                      </AdminOnly>
+                      </Can>
                     </Card>
                   );
                 })}
@@ -149,11 +149,11 @@ export function Models() {
             title="Модели"
             description="У каждой модели своя резервная цепочка: к каким моделям и в каком порядке шлюз переходит при сбое. В цепочке могут быть модели того же или другого поставщика."
             actions={
-              <AdminOnly>
+              <Can perm="models.write">
                 <Button onClick={() => setModelForm({})} disabled={c.providers.length === 0}>
                   <Plus /> Добавить модель
                 </Button>
-              </AdminOnly>
+              </Can>
             }
           >
             {c.models.length === 0 ? (
@@ -209,7 +209,7 @@ export function Models() {
                           "Резервной цепочки нет: при сбое клиент получит ошибку."
                         )}
                       </div>
-                      <AdminOnly>
+                      <Can perm="models.write">
                         <div className="mt-4 flex flex-wrap gap-2">
                           <Button variant="outline" onClick={() => setModelForm({ model: m })}>
                             Изменить
@@ -218,7 +218,7 @@ export function Models() {
                             Удалить
                           </Button>
                         </div>
-                      </AdminOnly>
+                      </Can>
                     </Card>
                   );
                 })}

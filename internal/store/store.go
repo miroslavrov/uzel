@@ -81,8 +81,10 @@ type Request struct {
 type RequestFilter struct {
 	KeyID    string
 	Decision string
-	Limit    int
-	Before   time.Time
+	// Team оставляет записи одной команды; пустая строка — все.
+	Team   string
+	Limit  int
+	Before time.Time
 }
 
 // PolicyVersion — сохранённая версия политики.
@@ -198,8 +200,9 @@ type Store interface {
 	DeleteBudget(ctx context.Context, id string) error
 	// Spend возвращает расходы области с указанного момента.
 	Spend(ctx context.Context, scope, subject string, from time.Time) (float64, error)
-	// Stats возвращает сводку за период [from, to).
-	Stats(ctx context.Context, from, to time.Time) (Stats, error)
+	// Stats возвращает сводку за период [from, to). Непустая team
+	// оставляет в сводке запросы одной команды.
+	Stats(ctx context.Context, from, to time.Time, team string) (Stats, error)
 
 	// Ping проверяет, что хранилище отвечает.
 	Accounts

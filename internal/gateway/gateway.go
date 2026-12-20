@@ -109,34 +109,41 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/messages", g.withKey(g.handleMessages))
 	mux.HandleFunc("GET /v1/models", g.withKey(g.handleModels))
 
-	mux.HandleFunc("GET /admin/api/keys", g.withUser(g.adminListKeys))
-	mux.HandleFunc("POST /admin/api/keys", g.withUser(g.adminCreateKey))
-	mux.HandleFunc("DELETE /admin/api/keys/{id}", g.withUser(g.adminRevokeKey))
-	mux.HandleFunc("GET /admin/api/requests", g.withUser(g.adminListRequests))
-	mux.HandleFunc("GET /admin/api/policy", g.withUser(g.adminGetPolicy))
-	mux.HandleFunc("PUT /admin/api/policy", g.withUser(g.adminPutPolicy))
-	mux.HandleFunc("GET /admin/api/policy/history", g.withUser(g.adminPolicyHistory))
-	mux.HandleFunc("GET /admin/api/models", g.withUser(g.adminListModels))
-	mux.HandleFunc("GET /admin/api/me", g.withUser(g.adminMe))
-	mux.HandleFunc("GET /admin/api/stats", g.withUser(g.adminStats))
-	mux.HandleFunc("GET /admin/api/budgets", g.withUser(g.adminListBudgets))
-	mux.HandleFunc("POST /admin/api/budgets", g.withUser(g.adminCreateBudget))
-	mux.HandleFunc("DELETE /admin/api/budgets/{id}", g.withUser(g.adminDeleteBudget))
-
+	// Панель: у каждого адреса одно право, роль — набор прав (roles.go).
+	for route, h := range map[string]struct {
+		perm string
+		fn   http.HandlerFunc
+	}{
+		"GET /admin/api/stats":                 {PermOverview, g.adminStats},
+		"GET /admin/api/requests":              {PermJournal, g.adminListRequests},
+		"GET /admin/api/keys":                  {PermKeysRead, g.adminListKeys},
+		"POST /admin/api/keys":                 {PermKeysIssue, g.adminCreateKey},
+		"DELETE /admin/api/keys/{id}":          {PermKeysRevoke, g.adminRevokeKey},
+		"GET /admin/api/budgets":               {PermBudgetsRead, g.adminListBudgets},
+		"POST /admin/api/budgets":              {PermBudgetsWrite, g.adminCreateBudget},
+		"DELETE /admin/api/budgets/{id}":       {PermBudgetsWrite, g.adminDeleteBudget},
+		"GET /admin/api/policy":                {PermPolicyRead, g.adminGetPolicy},
+		"PUT /admin/api/policy":                {PermPolicyWrite, g.adminPutPolicy},
+		"GET /admin/api/policy/history":        {PermPolicyRead, g.adminPolicyHistory},
+		"GET /admin/api/models":                {PermModelsRead, g.adminListModels},
+		"GET /admin/api/catalog":               {PermModelsRead, g.adminGetCatalog},
+		"PUT /admin/api/catalog":               {PermModelsWrite, g.adminPutCatalog},
+		"POST /admin/api/providers/{id}/check": {PermModelsWrite, g.adminCheckProvider},
+		"GET /admin/api/resilience":            {PermModelsRead, g.adminGetResilience},
+		"PUT /admin/api/resilience":            {PermModelsWrite, g.adminPutResilience},
+		"GET /admin/api/users":                 {PermUsers, g.adminListUsers},
+		"POST /admin/api/users":                {PermUsers, g.adminCreateUser},
+		"PATCH /admin/api/users/{id}":          {PermUsers, g.adminUpdateUser},
+		"DELETE /admin/api/users/{id}":         {PermUsers, g.adminDeleteUser},
+		"GET /admin/api/events":                {PermAudit, g.adminListEvents},
+		"GET /admin/api/me":                    {"", g.adminMe},
+		"PUT /admin/api/me/password":           {"", g.mePassword},
+	} {
+		mux.HandleFunc(route, g.allow(h.perm, h.fn))
+	}
 	mux.HandleFunc("POST /admin/api/auth/login", g.authLogin)
 	mux.HandleFunc("POST /admin/api/auth/refresh", g.authRefresh)
 	mux.HandleFunc("POST /admin/api/auth/logout", g.authLogout)
-	mux.HandleFunc("PUT /admin/api/me/password", g.withUser(g.mePassword))
-	mux.HandleFunc("GET /admin/api/users", g.withRole(store.RoleAdmin, g.adminListUsers))
-	mux.HandleFunc("POST /admin/api/users", g.withRole(store.RoleAdmin, g.adminCreateUser))
-	mux.HandleFunc("PATCH /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminUpdateUser))
-	mux.HandleFunc("DELETE /admin/api/users/{id}", g.withRole(store.RoleAdmin, g.adminDeleteUser))
-	mux.HandleFunc("GET /admin/api/events", g.withRole(store.RoleAdmin, g.adminListEvents))
-	mux.HandleFunc("GET /admin/api/catalog", g.withUser(g.adminGetCatalog))
-	mux.HandleFunc("PUT /admin/api/catalog", g.withUser(g.adminPutCatalog))
-	mux.HandleFunc("POST /admin/api/providers/{id}/check", g.withRole(store.RoleAdmin, g.adminCheckProvider))
-	mux.HandleFunc("GET /admin/api/resilience", g.withUser(g.adminGetResilience))
-	mux.HandleFunc("PUT /admin/api/resilience", g.withUser(g.adminPutResilience))
 	if g.WebDir != "" {
 		mux.Handle("/", g.webHandler())
 	}

@@ -109,6 +109,9 @@ func (m *Memory) ListRequests(_ context.Context, f RequestFilter) ([]Request, er
 		if f.Decision != "" && r.Decision != f.Decision {
 			continue
 		}
+		if f.Team != "" && r.Team != f.Team {
+			continue
+		}
 		if !f.Before.IsZero() && !r.Time.Before(f.Before) {
 			continue
 		}
@@ -196,7 +199,7 @@ func (m *Memory) Spend(_ context.Context, scope, subject string, from time.Time)
 	return sum, nil
 }
 
-func (m *Memory) Stats(_ context.Context, from, to time.Time) (Stats, error) {
+func (m *Memory) Stats(_ context.Context, from, to time.Time, team string) (Stats, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := Stats{Decisions: map[string]int{}, Classes: map[string]int{}}
@@ -209,7 +212,7 @@ func (m *Memory) Stats(_ context.Context, from, to time.Time) (Stats, error) {
 		t.Cost += r.Cost
 	}
 	for _, r := range m.requests {
-		if r.Time.Before(from) || !r.Time.Before(to) {
+		if r.Time.Before(from) || !r.Time.Before(to) || (team != "" && r.Team != team) {
 			continue
 		}
 		add(&st.Total, r)

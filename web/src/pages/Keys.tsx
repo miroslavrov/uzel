@@ -2,7 +2,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button, Card, Confirm, CopyButton, Dialog, Empty, ErrorNote, Field, Input, Loading, Page, Pill } from "../components/ui";
 import { api, type Key, type Model } from "../lib/api";
-import { AdminOnly } from "../lib/session";
+import { Can, useSession } from "../lib/session";
 import { useData } from "../lib/useData";
 import { cn, fmtDate } from "../lib/utils";
 
@@ -25,11 +25,11 @@ export function Keys() {
       title="Ключи"
       description="Виртуальные ключи выдаются сотрудникам и инструментам вместо ключей поставщиков. Ключ можно ограничить по моделям и частоте запросов и отозвать в любой момент."
       actions={
-        <AdminOnly>
+        <Can perm="keys.issue">
           <Button onClick={() => setCreating(true)}>
             <Plus /> Выпустить ключ
           </Button>
-        </AdminOnly>
+        </Can>
       }
     >
       <ErrorNote>{keys.error}</ErrorNote>
@@ -42,9 +42,9 @@ export function Keys() {
             title="Ключей пока нет"
             hint="Выпустите первый ключ и укажите его в инструменте вместе с адресом шлюза."
             action={
-              <AdminOnly>
+              <Can perm="keys.issue">
                 <Button onClick={() => setCreating(true)}>Выпустить ключ</Button>
-              </AdminOnly>
+              </Can>
             }
           />
         ) : (
@@ -73,11 +73,11 @@ export function Keys() {
                     </div>
                   </div>
                   {active && (
-                    <AdminOnly>
+                    <Can perm="keys.revoke">
                       <Button variant="danger-outline" onClick={() => setRevoking(k)} className="self-start sm:self-center">
                         Отозвать
                       </Button>
-                    </AdminOnly>
+                    </Can>
                   )}
                 </div>
               );
@@ -129,6 +129,9 @@ const empty = {
 
 function CreateKey({ open, onOpenChange, models, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; models: Model[]; onCreated: (name: string, secret: string) => void }) {
   const [form, setForm] = useState(empty);
+  // Руководитель выпускает ключи только своей команде.
+  const { user } = useSession();
+  const ownTeam = user.role === "lead" ? user.team : "";
   const [allowed, setAllowed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -142,7 +145,7 @@ function CreateKey({ open, onOpenChange, models, onCreated }: { open: boolean; o
       const res = await api.createKey({
         name: form.name,
         owner: form.owner,
-        team: form.team,
+        team: ownTeam || form.team,
         project: form.project,
         rpm: Number(form.rpm) || 0,
         models: allowed,
@@ -169,7 +172,7 @@ function CreateKey({ open, onOpenChange, models, onCreated }: { open: boolean; o
             <Input value={form.owner} onChange={set("owner")} placeholder="ivanov" />
           </Field>
           <Field label="Команда">
-            <Input value={form.team} onChange={set("team")} placeholder="Платформа" />
+            <Input value={ownTeam || form.team} disabled={!!ownTeam} onChange={set("team")} placeholder="Платформа" />
           </Field>
           <Field label="Проект">
             <Input value={form.project} onChange={set("project")} placeholder="Биллинг" />
