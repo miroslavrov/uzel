@@ -27,3 +27,6 @@
 23. Фаулер, М. UML. Основы : краткое руководство по стандартному языку объектного моделирования / М. Фаулер. – 3-е изд. – Санкт-Петербург : Символ-Плюс, 2004.
 24. Клеппман, М. Высоконагруженные приложения. Программирование, масштабирование, поддержка / М. Клеппман. – Санкт-Петербург : Питер, 2018.
 25. Донован, А. Язык программирования Go / А. Донован, Б. Керниган. – Москва : Вильямс, 2016.
+26. Krawczyk, H. HMAC: Keyed-Hashing for Message Authentication : RFC 2104 / H. Krawczyk, M. Bellare, R. Canetti. – 1997. – URL: https://www.rfc-editor.org/rfc/rfc2104 (дата обращения: [дата]).
+27. M'Raihi, D. TOTP: Time-Based One-Time Password Algorithm : RFC 6238 / D. M'Raihi, S. Machani, M. Pei, J. Rydell. – 2011. – URL: https://www.rfc-editor.org/rfc/rfc6238 (дата обращения: [дата]).
+28. Radix Primitives : documentation. – URL: https://www.radix-ui.com/primitives/docs/overview/introduction (дата обращения: [дата]).

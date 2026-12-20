@@ -19,14 +19,16 @@ def dot(name, body, engine="dot"):
 
 
 def usecase():
-    actors = {"dev": "Разработчик\\n(инструмент, ключ)", "lead": "Руководитель\\nкоманды", "sec": "Офицер\\nбезопасности", "adm": "Администратор", "view": "Наблюдатель"}
+    actors = {"dev": "Сотрудник\\n(инструмент, ключ,\\nличный кабинет)", "lead": "Руководитель\\nкоманды", "sec": "Офицер\\nбезопасности", "adm": "Администратор", "view": "Наблюдатель"}
     uc = {
         "u1": "Отправить запрос к модели", "u2": "Просмотреть обзор и журнал", "u3": "Выпустить ключ",
         "u4": "Отозвать ключ", "u5": "Задать бюджет", "u6": "Изменить политику проверки",
         "u7": "Настроить поставщиков, модели\\nи резервные цепочки", "u8": "Управлять учётными записями",
         "u9": "Просмотреть перечень действий",
+        "u10": "Смотреть аналитику,\\nнастроить оповещения", "u11": "Пригласить сотрудника,\\nрешить по заявке",
+        "u12": "Работать в личном кабинете:\\nсвои ключи, расход, запросы", "u13": "Подать заявку на ключ,\\nмодель, предел, бюджет",
     }
-    links = [("dev", "u1"), ("lead", "u2"), ("lead", "u3"), ("lead", "u4"), ("lead", "u5"),
+    links = [("dev", "u1"), ("dev", "u12"), ("dev", "u13"), ("lead", "u10"), ("lead", "u11"), ("sec", "u10"), ("adm", "u10"), ("adm", "u11"), ("lead", "u2"), ("lead", "u3"), ("lead", "u4"), ("lead", "u5"),
              ("sec", "u2"), ("sec", "u4"), ("sec", "u6"), ("sec", "u9"),
              ("adm", "u2"), ("adm", "u3"), ("adm", "u4"), ("adm", "u5"), ("adm", "u6"), ("adm", "u7"), ("adm", "u8"), ("adm", "u9"),
              ("view", "u2")]
@@ -54,13 +56,16 @@ def components():
  subgraph cluster_in { label="Контур организации (внутренняя сеть)"; color=gray40;
   lb [label="Балансировщик\\nnginx"];
   g1 [label="Шлюз, экземпляр 1\\nGo"]; g2 [label="Шлюз, экземпляр 2\\nGo"];
-  pg [shape=cylinder, label="PostgreSQL\\nключи, политика,\\nжурнал, настройки"];
-  rd [shape=cylinder, label="Redis\\nпределы, расходы"];
+  pg [shape=cylinder, label="PostgreSQL\\nключи, политика, журнал,\\nсвёртка, заявки, настройки"];
+  rd [shape=cylinder, label="Redis\\nпределы, расходы,\\nкэш ответов"];
   lm [label="Локальная модель\\n(ответы и детектор)"];
   eg [label="Компонент исходящих\\nсоединений\\n(список адресов)"];
   pr [label="Prometheus"];
  }
  ext [label="Внешние модели", style=dashed];
+ hook [label="Получатель\\nоповещений (веб-хук)", style=dashed];
+ eg -> hook [label="подпись HMAC"];
+ g1 -> pg [label="блокировка ведущего", style=dotted, constraint=false];
  tools -> lb [label="/v1/*, виртуальный ключ"]; panel -> lb [label="/admin/api/*, JWT"];
  lb -> g1; lb -> g2;
  g1 -> pg; g2 -> pg; g1 -> rd; g2 -> rd; g1 -> lm; g2 -> lm; g1 -> eg; g2 -> eg;
@@ -83,6 +88,16 @@ def er():
     b += tbl("budgets", "budgets — бюджеты", [("PK id", "text"), ("scope", "text"), ("subject", "text"), ("period", "text"), ("limit_rub", "double precision"), ("created_at", "timestamptz")])
     b += tbl("settings", "settings — настройки", [("PK name", "text"), ("value", "jsonb"), ("version", "integer"), ("updated_at", "timestamptz")])
     b += tbl("events", "events — действия в панели", [("PK id", "text"), ("time", "timestamptz"), ("actor", "text"), ("action, target", "text"), ("status", "integer")])
+    b += tbl("rollup", "request_rollup — почасовая свёртка", [("PK hour, team, project,", ""), ("key_id, model, provider,", "text"), ("zone, decision", ""), ("requests, errors, tokens", "bigint"), ("cost", "double precision"), ("duration_hist, ttfb_hist", "bigint[]")])
+    b += tbl("arules", "alert_rules — правила оповещений", [("PK id", "text"), ("kind, team, scope", "text"), ("threshold", "double precision"), ("window_min, cooldown_min", "integer"), ("webhook_url", "text")])
+    b += tbl("aevents", "alert_events — срабатывания", [("PK id", "text"), ("FK rule_id", "text"), ("fired_at", "timestamptz"), ("value, threshold", "double precision"), ("dedup_key", "text, уникален"), ("delivery, attempts", "text, integer")])
+    b += tbl("profiles", "user_profiles — профиль", [("PK FK user_id", "text"), ("must_change", "boolean"), ("totp_secret, totp_enabled", "text, boolean"), ("backup_codes", "text[]"), ("models, max_rpm, max_keys", "")])
+    b += tbl("invites", "invites — приглашения", [("PK id", "text"), ("FK user_id", "text"), ("hash", "text"), ("expires_at, used_at", "timestamptz")])
+    b += tbl("claims", "claims — заявки", [("PK id", "text"), ("FK user_id", "text"), ("team, kind, status", "text"), ("params", "jsonb"), ("reason, comment", "text"), ("decided_by, decided_at", "")])
+    b += tbl("steps", "claim_steps — история заявки", [("PK id", "text"), ("FK claim_id", "text"), ("time", "timestamptz"), ("actor, action, comment", "text")])
+    b += tbl("notices", "notices — уведомления", [("PK id", "text"), ("FK user_id", "text"), ("kind, title, link", "text"), ("read_at", "timestamptz")])
+    b += ' users -> profiles [label="1 : 1", arrowhead=none];\n users -> invites [label="1 : N", arrowhead=crow];\n users -> claims [label="1 : N", arrowhead=crow];\n claims -> steps [label="1 : N", arrowhead=crow];\n users -> notices [label="1 : N", arrowhead=crow];\n'
+    b += ' users -> keys [label="1 : N\\n(user_id)", arrowhead=crow];\n arules -> aevents [label="1 : N", arrowhead=crow];\n requests -> rollup [label="свёртка по часам", style=dashed];\n'
     b += ' users -> sessions [label="1 : N", arrowhead=crow];\n keys -> requests [label="1 : N", arrowhead=crow];\n'
     b += ' policies -> requests [label="1 : N\\n(policy_version)", arrowhead=crow, style=dashed];\n'
     b += ' users -> events [label="1 : N\\n(actor)", arrowhead=crow, style=dashed];\n'
@@ -108,11 +123,11 @@ def packages():
  subgraph cluster_a { label="Вход"; color=gray50; chat; anthropic; auth; limits; }
  subgraph cluster_b { label="Проверка"; color=gray50; check; rules; detect; policy; mask; }
  subgraph cluster_c { label="Модели"; color=gray50; catalog; models; breaker; }
- subgraph cluster_d { label="Данные и эксплуатация"; color=gray50; store; journal; metrics; config; }
+ subgraph cluster_d { label="Данные и эксплуатация"; color=gray50; store; journal; analytics; metrics; config; }
  egress [label="cmd/uzel-egress\\negress"]; eval [label="cmd/uzel-eval\\neval"];
  cmd -> gw; cmd -> config; config -> gw [style=dashed];
  gw -> chat; gw -> anthropic; gw -> auth; gw -> limits;
- gw -> check; gw -> mask; gw -> policy; gw -> catalog; gw -> models; gw -> breaker; gw -> store; gw -> journal; gw -> metrics;
+ gw -> check; gw -> mask; gw -> policy; gw -> catalog; gw -> models; gw -> breaker; gw -> store; gw -> journal; gw -> metrics; gw -> analytics; analytics -> store; analytics -> egress;
  check -> chat; check -> rules; check -> policy; check -> mask; mask -> rules; policy -> rules; detect -> models;
  catalog -> models; journal -> store; store -> policy; eval -> gw; eval -> check;
 '''
