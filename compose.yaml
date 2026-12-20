@@ -76,7 +76,7 @@ services:
   egress:
     build: .
     entrypoint: ["uzel-egress"]
-    command: ["-allow", "model-external:9000"]
+    command: ["-allow", "model-external:9000,hook:9000"]
     networks: [inner, outer]
 
   db:
@@ -104,6 +104,26 @@ services:
     build: .
     entrypoint: ["uzel-mock"]
     command: ["-name", "внешняя"]
+    networks: [outer]
+
+  # Демонстрационные данные за 60 дней: журнал, сеансы, бюджеты и оповещения,
+  # чтобы графики панели были наполнены. Запускается один раз; повторный
+  # запуск ничего не добавляет. Чтобы стенд был пустым: docker compose up --scale demo=0
+  demo:
+    build: .
+    entrypoint: ["uzel-mock"]
+    command: ["-demo-db", "postgres://uzel:uzel@db:5432/uzel", "-demo-days", "60"]
+    depends_on:
+      gateway-1:
+        condition: service_healthy
+    restart: "no"
+    networks: [inner]
+
+  # Получатель веб-хуков оповещений: учебная модель печатает в журнал то, что получила.
+  hook:
+    build: .
+    entrypoint: ["uzel-mock"]
+    command: ["-name", "получатель оповещений"]
     networks: [outer]
 
 # Внешняя учебная модель находится в сети outer, шлюз — в сети inner.
