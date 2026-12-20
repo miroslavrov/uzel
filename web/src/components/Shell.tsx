@@ -41,8 +41,7 @@ function useTheme() {
   };
 }
 
-function Sidebar({ mode, onLogout, onNavigate }: { mode: string; onLogout: () => void; onNavigate?: () => void }) {
-  const theme = useTheme();
+function Sidebar({ mode, theme, onLogout, onNavigate }: { mode: string; theme: ReturnType<typeof useTheme>; onLogout: () => void; onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-bar shrink-0 items-center gap-2 px-3">
@@ -80,13 +79,15 @@ function Sidebar({ mode, onLogout, onNavigate }: { mode: string; onLogout: () =>
 
 export function Shell({ mode, onLogout, children }: { mode: string; onLogout: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  // Тема одна на обе копии бокового меню: постоянную и выдвижную.
+  const theme = useTheme();
   const location = useLocation();
   const current = nav.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)));
 
   return (
     <div className="flex h-full">
       <aside className="hidden w-[232px] shrink-0 border-r border-border bg-sidebar md:block">
-        <Sidebar mode={mode} onLogout={onLogout} />
+        <Sidebar mode={mode} theme={theme} onLogout={onLogout} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-bar shrink-0 items-center gap-2 border-b border-border px-2 md:hidden">
@@ -101,7 +102,7 @@ export function Shell({ mode, onLogout, children }: { mode: string; onLogout: ()
               <RD.Content className="drawer-in fixed inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] border-r border-border bg-sidebar outline-none">
                 <RD.Title className="sr-only">Разделы</RD.Title>
                 <RD.Description className="sr-only">Переход между разделами панели</RD.Description>
-                <Sidebar mode={mode} onLogout={onLogout} onNavigate={() => setOpen(false)} />
+                <Sidebar mode={mode} theme={theme} onLogout={onLogout} onNavigate={() => setOpen(false)} />
               </RD.Content>
             </RD.Portal>
           </RD.Root>
