@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, ErrorNote, Loading, Page, Pill, Row, Section, Segmented, Select, TagInput } from "../components/ui";
+import { AnimatePresence, Button, Card, ErrorNote, List, ListItem, Page, Pill, Row, Section, Segmented, Select, SkeletonRows, TagInput, motion, toast } from "../components/kit";
 import { api, type DataClass, type Decision, type Dictionary, type Policy } from "../lib/api";
 import { classes, classHint, classLabel, decisionShort } from "../lib/labels";
 import { useSession } from "../lib/session";
@@ -99,7 +99,11 @@ export function PolicyPage() {
     return (
       <Page title="Политика">
         <ErrorNote>{policy.error}</ErrorNote>
-        {!policy.error && <Loading />}
+        {!policy.error && (
+          <Card>
+            <SkeletonRows rows={4} />
+          </Card>
+        )}
       </Page>
     );
   }
@@ -112,6 +116,7 @@ export function PolicyPage() {
       policy.setData(p);
       history.reload();
       setSaved(true);
+      toast.success(`Политика сохранена: версия ${p.version}`);
       setTimeout(() => setSaved(false), 2000);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -176,14 +181,13 @@ export function PolicyPage() {
             />
           </Row>
           <Row label="Локальная модель" hint="Сюда уходят запросы с чувствительными данными, адресованные внешней модели.">
-            <Select aria-label="Локальная модель" value={draft.local_model} onChange={(e) => setDraft({ ...draft, local_model: e.target.value })} className="w-full sm:w-56">
-              <option value="">Не выбрана — отклонять</option>
-              {localModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id}
-                </option>
-              ))}
-            </Select>
+            <Select
+              aria-label="Локальная модель"
+              className="w-full sm:w-56"
+              value={draft.local_model}
+              onChange={(v) => setDraft({ ...draft, local_model: v })}
+              options={[{ value: "", label: "Не выбрана — отклонять" }, ...localModels.map((m) => ({ value: m.id, label: m.id }))]}
+            />
           </Row>
         </Card>
         </fieldset>
@@ -216,16 +220,32 @@ export function PolicyPage() {
       </Section>
 
       <Section title="История версий" description="Каждое сохранение создаёт новую версию. Номер версии записывается в журнал вместе с решением.">
-        <Card className="divide-y divide-border">
-          {history.data?.map((v) => (
-            <div key={v.policy.version} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-13">
-              <span className="w-20 font-medium">Версия {v.policy.version}</span>
-              <span className="flex-1 whitespace-nowrap text-muted-foreground">{v.author === "config" ? "из файла настроек" : "изменена в панели"}</span>
-              <span className="tabular-nums text-muted-foreground">{fmtDateTime(v.created_at)}</span>
-            </div>
-          ))}
+        <Card>
+          <List>
+            {history.data?.map((v) => (
+              <ListItem key={v.policy.version} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-13">
+                <span className="w-20 font-medium">Версия {v.policy.version}</span>
+                <span className="flex-1 whitespace-nowrap text-muted-foreground">{v.author === "config" ? "из файла настроек" : "изменена в панели"}</span>
+                <span className="tabular-nums text-muted-foreground">{fmtDateTime(v.created_at)}</span>
+              </ListItem>
+            ))}
+          </List>
         </Card>
       </Section>
+
+      <AnimatePresence>
+        {admin && dirty && (
+          <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }} transition={{ duration: 0.22 }} className="wax sticky bottom-4 z-20 mx-auto flex w-fit max-w-full items-center gap-3 rounded-xl py-2 pl-4 pr-2">
+            <span className="text-13">Есть несохранённые изменения</span>
+            <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(policy.data!))}>
+              Сбросить
+            </Button>
+            <Button size="sm" busy={busy} onClick={save}>
+              Сохранить
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </Page>
   );
 }

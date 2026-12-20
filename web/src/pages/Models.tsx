@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowRight, ArrowUp, Boxes, Check, Plus, Server, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { Button, Card, Confirm, Dialog, Empty, ErrorNote, Field, Input, Loading, Page, Pill, Row, Section, Select } from "../components/ui";
+import { ArrowDown, ArrowRight, ArrowUp, Boxes, Check, MoreHorizontal, Pencil, Plug, Plus, Server, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button, Card, Checkbox, ConfirmDialog, Controller, Dialog, DialogFooter, EmptyState, ErrorNote, Field, HoverCard, Input, Menu, Page, PasswordInput, Pill, Row, Section, Select, SkeletonCards, Stagger, StaggerItem, Switch, Tooltip, rules, toNumber, toast, useKept, useZodForm, z } from "../components/kit";
 import { api, type Catalog, type CatalogModel, type Provider, type ProviderCheck, type Resilience } from "../lib/api";
 import { Can, useSession } from "../lib/session";
 import { useData } from "../lib/useData";
@@ -23,6 +23,10 @@ export function Models() {
   const [modelForm, setModelForm] = useState<{ model?: CatalogModel } | null>(null);
   const [dropProvider, setDropProvider] = useState<Provider | null>(null);
   const [dropModel, setDropModel] = useState<CatalogModel | null>(null);
+  const keptProvider = useKept(providerForm);
+  const keptModel = useKept(modelForm);
+  const keptDropProvider = useKept(dropProvider);
+  const keptDropModel = useKept(dropModel);
   const [checks, setChecks] = useState<Record<string, ProviderCheck | "busy">>({});
 
   // Состояние моделей меняется само, без действий администратора.
@@ -85,7 +89,7 @@ export function Models() {
       )}
 
       {!c ? (
-        !catalog.error && <Loading />
+        !catalog.error && <SkeletonCards count={4} className="!grid-cols-1 lg:!grid-cols-2" />
       ) : (
         <>
           <Section
@@ -101,15 +105,16 @@ export function Models() {
           >
             {c.providers.length === 0 ? (
               <Card>
-                <Empty icon={<Server />} title="Поставщиков пока нет" hint="Добавьте поставщика, затем подключите его модели." />
+                <EmptyState icon={<Server />} title="Поставщиков пока нет" hint="Добавьте поставщика, затем подключите его модели." />
               </Card>
             ) : (
-              <div className="grid gap-3 lg:grid-cols-2">
+              <Stagger className="grid gap-3 lg:grid-cols-2">
                 {c.providers.map((p) => {
                   const count = c.models.filter((m) => m.provider === p.id).length;
                   const res = checks[p.id];
                   return (
-                    <Card key={p.id} className="flex flex-col p-4">
+                    <StaggerItem key={p.id}>
+                    <HoverCard className="flex h-full flex-col p-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-14 font-medium">{p.name}</span>
                         {p.disabled && <Pill tone="orange">Отключён</Pill>}
@@ -128,20 +133,23 @@ export function Models() {
                       <Can perm="models.write">
                         <div className="mt-4 flex flex-wrap gap-2">
                           <Button variant="outline" busy={res === "busy"} onClick={() => check(p.id)}>
-                            Проверить связь
+                            <Plug /> Проверить связь
                           </Button>
-                          <Button variant="outline" onClick={() => setProviderForm({ provider: p })}>
-                            Изменить
-                          </Button>
-                          <Button variant="danger-outline" onClick={() => setDropProvider(p)}>
-                            Удалить
-                          </Button>
+                          <Menu
+                            trigger={
+                              <Button variant="ghost" size="icon" aria-label={`Действия с поставщиком ${p.name}`} className="ml-auto text-muted-foreground">
+                                <MoreHorizontal />
+                              </Button>
+                            }
+                            items={[{ label: "Изменить", icon: <Pencil />, onSelect: () => setProviderForm({ provider: p }) }, { separator: true }, { label: "Удалить", icon: <Trash2 />, danger: true, onSelect: () => setDropProvider(p) }]}
+                          />
                         </div>
                       </Can>
-                    </Card>
+                    </HoverCard>
+                    </StaggerItem>
                   );
                 })}
-              </div>
+              </Stagger>
             )}
           </Section>
 
@@ -158,23 +166,28 @@ export function Models() {
           >
             {c.models.length === 0 ? (
               <Card>
-                <Empty icon={<Boxes />} title="Модели не подключены" hint="Добавьте модель и укажите её поставщика." />
+                <EmptyState icon={<Boxes />} title="Модели не подключены" hint="Добавьте модель и укажите её поставщика." />
               </Card>
             ) : (
-              <div className="grid gap-3 lg:grid-cols-2">
+              <Stagger className="grid gap-3 lg:grid-cols-2">
                 {c.models.map((m) => {
                   const p = providerOf(m.provider);
                   const off = m.disabled || p?.disabled;
                   const st = states[m.id];
                   return (
-                    <Card key={m.id} className="flex flex-col p-4">
+                    <StaggerItem key={m.id}>
+                    <HoverCard className="flex h-full flex-col p-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-14 font-medium">{m.id}</span>
                         {off && <Pill tone="orange">{m.disabled ? "Отключена" : "Поставщик отключён"}</Pill>}
                         {!off && st === "open" && (
-                          <Pill tone="red" className="cursor-help">
-                            <span title="Модель несколько раз подряд не ответила. Шлюз не отправляет ей запросы и скоро проверит её снова.">Не отвечает</span>
-                          </Pill>
+                          <Tooltip content="Модель несколько раз подряд не ответила. Шлюз не отправляет ей запросы и скоро проверит её снова.">
+                            <span tabIndex={0} className="cursor-help rounded-md">
+                              <Pill tone="red" dot>
+                                Не отвечает
+                              </Pill>
+                            </span>
+                          </Tooltip>
                         )}
                         {!off && st === "half_open" && <Pill tone="orange">Проверяется</Pill>}
                         {!off && st === "closed" && <Pill tone="green">Работает</Pill>}
@@ -210,54 +223,61 @@ export function Models() {
                         )}
                       </div>
                       <Can perm="models.write">
-                        <div className="mt-4 flex flex-wrap gap-2">
+                        <div className="mt-auto flex flex-wrap gap-2 pt-4">
                           <Button variant="outline" onClick={() => setModelForm({ model: m })}>
-                            Изменить
+                            <Pencil /> Изменить
                           </Button>
-                          <Button variant="danger-outline" onClick={() => setDropModel(m)}>
-                            Удалить
+                          <Button variant="ghost" className="text-muted-foreground hover:text-destructive" onClick={() => setDropModel(m)}>
+                            <Trash2 /> Удалить
                           </Button>
                         </div>
                       </Can>
-                    </Card>
+                    </HoverCard>
+                    </StaggerItem>
                   );
                 })}
-              </div>
+              </Stagger>
             )}
           </Section>
 
           <ResilienceSection admin={admin} />
 
-          <Dialog open={!!providerForm} onOpenChange={(v) => !v && setProviderForm(null)} title={providerForm?.provider ? `Поставщик ${providerForm.provider.name}` : "Новый поставщик"} wide>
-            {providerForm && <ProviderForm catalog={c} provider={providerForm.provider} save={save} onDone={() => setProviderForm(null)} />}
+          <Dialog open={!!providerForm} onOpenChange={(v) => !v && setProviderForm(null)} title={keptProvider?.provider ? `Поставщик ${keptProvider.provider.name}` : "Новый поставщик"} wide>
+            {keptProvider && <ProviderForm catalog={c} provider={keptProvider.provider} save={save} onDone={() => setProviderForm(null)} />}
           </Dialog>
-          <Dialog open={!!modelForm} onOpenChange={(v) => !v && setModelForm(null)} title={modelForm?.model ? `Модель ${modelForm.model.id}` : "Новая модель"} wide>
-            {modelForm && <ModelForm catalog={c} model={modelForm.model} save={save} onDone={() => setModelForm(null)} />}
+          <Dialog open={!!modelForm} onOpenChange={(v) => !v && setModelForm(null)} title={keptModel?.model ? `Модель ${keptModel.model.id}` : "Новая модель"} wide>
+            {keptModel && <ModelForm catalog={c} model={keptModel.model} save={save} onDone={() => setModelForm(null)} />}
           </Dialog>
-          <Confirm
+          <ConfirmDialog
             open={!!dropProvider}
             onOpenChange={(v) => !v && setDropProvider(null)}
             title="Удалить поставщика?"
             body={
-              c.models.some((m) => m.provider === dropProvider?.id)
-                ? `У поставщика «${dropProvider?.name}» есть модели. Сначала удалите их или переведите к другому поставщику.`
-                : `Поставщик «${dropProvider?.name}» и его сохранённый ключ будут удалены.`
+              c.models.some((m) => m.provider === keptDropProvider?.id)
+                ? `У поставщика «${keptDropProvider?.name}» есть модели. Сначала удалите их или переведите к другому поставщику.`
+                : `Поставщик «${keptDropProvider?.name}» и его сохранённый ключ будут удалены.`
             }
             confirm="Удалить"
-            onConfirm={() => save((c) => ({ providers: c.providers.filter((p) => p.id !== dropProvider!.id), models: c.models }))}
+            typeToConfirm={keptDropProvider?.name}
+            onConfirm={async () => {
+              await save((c) => ({ providers: c.providers.filter((p) => p.id !== dropProvider!.id), models: c.models }));
+              toast.success(`Поставщик «${dropProvider!.name}» удалён`);
+            }}
           />
-          <Confirm
+          <ConfirmDialog
             open={!!dropModel}
             onOpenChange={(v) => !v && setDropModel(null)}
             title="Удалить модель?"
-            body={`Модель «${dropModel?.id}» перестанет принимать запросы сразу и будет убрана из резервных цепочек других моделей.`}
+            body={`Модель «${keptDropModel?.id}» перестанет принимать запросы сразу и будет убрана из резервных цепочек других моделей.`}
             confirm="Удалить"
-            onConfirm={() =>
-              save((c) => ({
+            typeToConfirm={keptDropModel?.id}
+            onConfirm={async () => {
+              await save((c) => ({
                 providers: c.providers,
                 models: c.models.filter((m) => m.id !== dropModel!.id).map((m) => ({ ...m, fallback: m.fallback?.filter((f) => f !== dropModel!.id) })),
-              }))
-            }
+              }));
+              toast.success(`Модель ${dropModel!.id} удалена`);
+            }}
           />
         </>
       )}
@@ -269,86 +289,105 @@ type Save = (change: (c: Catalog) => Pick<Catalog, "providers" | "models">) => P
 
 function Actions({ busy, onDone, label }: { busy: boolean; onDone: () => void; label: string }) {
   return (
-    <div className="flex justify-end gap-2">
-      <Button type="button" variant="outline" onClick={onDone}>
+    <DialogFooter>
+      <Button variant="outline" onClick={onDone}>
         Отмена
       </Button>
       <Button type="submit" busy={busy}>
         {label}
       </Button>
-    </div>
+    </DialogFooter>
   );
 }
 
-function CheckBox({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
-  return (
-    <label className="flex items-start gap-2.5 text-13">
-      <input type="checkbox" className="mt-0.5 size-4 accent-[var(--brand)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>
-        {label}
-        {hint && <span className="block text-12 text-muted-foreground">{hint}</span>}
-      </span>
-    </label>
-  );
-}
+const ident = rules.required("Укажите идентификатор").regex(/^[a-zA-Z0-9._:/-]+$/, "Только латинские буквы, цифры, точка, дефис");
+
+const providerSchema = z.object({
+  id: ident,
+  name: rules.required("Укажите название"),
+  zone: z.enum(["external", "local"]),
+  base_url: z
+    .string()
+    .trim()
+    .min(1, "Укажите адрес API")
+    .refine((s) => /^https?:\/\/[^\s/]+/.test(s), "Адрес должен начинаться с http:// или https://"),
+  api_key_env: z.string().trim().regex(/^[A-Za-z_][A-Za-z0-9_]*$|^$/, "Имя переменной: латинские буквы, цифры и подчёркивание"),
+  api_key: z.string(),
+  clear_key: z.boolean(),
+  disabled: z.boolean(),
+});
 
 function ProviderForm({ catalog, provider, save, onDone }: { catalog: Catalog; provider?: Provider; save: Save; onDone: () => void }) {
-  const [f, setF] = useState({
+  const form = useZodForm(providerSchema, {
     id: provider?.id ?? "",
     name: provider?.name ?? "",
-    zone: provider?.zone ?? ("external" as Provider["zone"]),
+    zone: provider?.zone ?? "external",
     base_url: provider?.base_url ?? "",
     api_key_env: provider?.api_key_env ?? "",
     api_key: "",
     clear_key: false,
     disabled: provider?.disabled ?? false,
   });
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const set = (k: "id" | "name" | "base_url" | "api_key_env" | "api_key") => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const { errors, isSubmitting } = form.formState;
+  const clearKey = form.watch("clear_key");
   const hasModels = !!provider && catalog.models.some((m) => m.provider === provider.id);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
+  const submit = form.handleSubmit(async (v) => {
     setError("");
+    if (!provider && catalog.providers.some((p) => p.id === v.id.trim())) {
+      form.setError("id", { message: "Поставщик с таким идентификатором уже есть" });
+      return;
+    }
     try {
-      const next = { ...f, key: provider?.key ?? ("none" as const) };
+      const next = { ...v, id: v.id.trim(), name: v.name.trim(), base_url: v.base_url.trim(), api_key_env: v.api_key_env.trim(), key: provider?.key ?? ("none" as const) };
       await save((c) => ({ providers: provider ? c.providers.map((p) => (p.id === provider.id ? next : p)) : [...c.providers, next], models: c.models }));
+      toast.success(provider ? "Поставщик сохранён" : `Поставщик «${next.name}» добавлен`);
       onDone();
     } catch (err) {
       setError(message(err));
-    } finally {
-      setBusy(false);
     }
-  };
+  });
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} noValidate className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Название">
-          <Input required autoFocus value={f.name} onChange={set("name")} placeholder="OpenAI" />
+        <Field label="Название" error={errors.name?.message}>
+          <Input autoFocus placeholder="OpenAI" invalid={!!errors.name} {...form.register("name")} />
         </Field>
-        <Field label="Идентификатор" hint={provider ? "Изменить идентификатор нельзя." : "Латинские буквы, цифры, точка, дефис."}>
-          <Input required disabled={!!provider} autoCapitalize="none" spellCheck={false} className="font-mono" value={f.id} onChange={set("id")} placeholder="openai" />
+        <Field label="Идентификатор" hint={provider ? "Изменить идентификатор нельзя." : "Латинские буквы, цифры, точка, дефис."} error={errors.id?.message}>
+          <Input disabled={!!provider} autoCapitalize="none" spellCheck={false} className="font-mono" placeholder="openai" invalid={!!errors.id} {...form.register("id")} />
         </Field>
       </div>
-      <Field label="Адрес API" hint="Адрес API, совместимого с OpenAI, без /chat/completions.">
-        <Input required type="url" spellCheck={false} className="font-mono" value={f.base_url} onChange={set("base_url")} placeholder="https://api.openai.com/v1" />
+      <Field label="Адрес API" hint="Адрес API, совместимого с OpenAI, без /chat/completions." error={errors.base_url?.message}>
+        <Input inputMode="url" spellCheck={false} className="font-mono" placeholder="https://api.openai.com/v1" invalid={!!errors.base_url} {...form.register("base_url")} />
       </Field>
-      <Field
-        label="Зона"
-        hint={
-          hasModels
-            ? "Зону нельзя сменить, пока у поставщика есть модели: от неё зависят резервные цепочки."
-            : "Локальная — модель работает внутри контура, ей можно отправлять чувствительные данные. Внешняя — данные уходят поставщику."
-        }
-      >
-        <Select value={f.zone} disabled={hasModels} onChange={(e) => setF({ ...f, zone: e.target.value as Provider["zone"] })}>
-          <option value="external">Внешняя</option>
-          <option value="local">Локальная</option>
-        </Select>
-      </Field>
+      <Controller
+        control={form.control}
+        name="zone"
+        render={({ field }) => (
+          <Field
+            as="div"
+            label="Зона"
+            hint={
+              hasModels
+                ? "Зону нельзя сменить, пока у поставщика есть модели: от неё зависят резервные цепочки."
+                : "Локальная — модель работает внутри контура, ей можно отправлять чувствительные данные. Внешняя — данные уходят поставщику."
+            }
+          >
+            <Select
+              aria-label="Зона"
+              value={field.value}
+              disabled={hasModels}
+              onChange={field.onChange}
+              options={[
+                { value: "external", label: "Внешняя", dot: "var(--external)" },
+                { value: "local", label: "Локальная", dot: "var(--local)" },
+              ]}
+            />
+          </Field>
+        )}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Ключ поставщика"
@@ -360,22 +399,46 @@ function ProviderForm({ catalog, provider, save, onDone }: { catalog: Catalog; p
                 : "Хранится в базе зашифрованным и больше не показывается."
           }
         >
-          <Input type="password" autoComplete="off" disabled={!catalog.secrets || f.clear_key} className="font-mono" value={f.api_key} onChange={set("api_key")} placeholder={provider?.key === "panel" ? "••••••••" : "sk-…"} />
+          <PasswordInput autoComplete="off" disabled={!catalog.secrets || clearKey} className="font-mono" placeholder={provider?.key === "panel" ? "••••••••" : "sk-…"} {...form.register("api_key")} />
         </Field>
-        <Field label="Или переменная окружения" hint="Имя переменной окружения шлюза, в которой лежит ключ. Используется, если ключ не сохранён в панели.">
-          <Input spellCheck={false} className="font-mono" value={f.api_key_env} onChange={set("api_key_env")} placeholder="OPENAI_API_KEY" />
+        <Field label="Или переменная окружения" hint="Имя переменной окружения шлюза, в которой лежит ключ. Используется, если ключ не сохранён в панели." error={errors.api_key_env?.message}>
+          <Input spellCheck={false} className="font-mono" placeholder="OPENAI_API_KEY" invalid={!!errors.api_key_env} {...form.register("api_key_env")} />
         </Field>
       </div>
-      {provider?.key === "panel" && <CheckBox checked={f.clear_key} onChange={(v) => setF({ ...f, clear_key: v, api_key: "" })} label="Удалить сохранённый ключ" />}
-      {provider && <CheckBox checked={f.disabled} onChange={(v) => setF({ ...f, disabled: v })} label="Отключить поставщика" hint="Все его модели перестанут принимать запросы и будут пропускаться в резервных цепочках." />}
+      {provider?.key === "panel" && (
+        <Controller
+          control={form.control}
+          name="clear_key"
+          render={({ field }) => (
+            <Checkbox
+              checked={field.value}
+              onChange={(v) => {
+                field.onChange(v);
+                if (v) form.setValue("api_key", "");
+              }}
+              label="Удалить сохранённый ключ"
+            />
+          )}
+        />
+      )}
+      {provider && <Controller control={form.control} name="disabled" render={({ field }) => <Switch checked={field.value} onChange={field.onChange} label="Отключить поставщика" hint="Все его модели перестанут принимать запросы и будут пропускаться в резервных цепочках." />} />}
       <ErrorNote>{error}</ErrorNote>
-      <Actions busy={busy} onDone={onDone} label={provider ? "Сохранить" : "Добавить"} />
+      <Actions busy={isSubmitting} onDone={onDone} label={provider ? "Сохранить" : "Добавить"} />
     </form>
   );
 }
 
+const modelSchema = z.object({
+  id: ident,
+  provider: z.string().min(1, "Выберите поставщика"),
+  upstream_model: z.string(),
+  price_in: rules.amount({ optional: true }),
+  price_out: rules.amount({ optional: true }),
+  disabled: z.boolean(),
+});
+
 function ModelForm({ catalog, model, save, onDone }: { catalog: Catalog; model?: CatalogModel; save: Save; onDone: () => void }) {
-  const [f, setF] = useState({
+  const form = useZodForm(modelSchema, {
     id: model?.id ?? "",
     provider: model?.provider ?? catalog.providers[0]?.id ?? "",
     upstream_model: model?.upstream_model ?? "",
@@ -384,9 +447,9 @@ function ModelForm({ catalog, model, save, onDone }: { catalog: Catalog; model?:
     disabled: model?.disabled ?? false,
   });
   const [chain, setChain] = useState<string[]>(model?.fallback ?? []);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const set = (k: "id" | "upstream_model" | "price_in" | "price_out") => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const { errors, isSubmitting } = form.formState;
+  const f = { id: form.watch("id"), provider: form.watch("provider") };
 
   const zoneOf = (id: string) => catalog.providers.find((p) => p.id === catalog.models.find((m) => m.id === id)?.provider)?.zone;
   const zone = catalog.providers.find((p) => p.id === f.provider)?.zone;
@@ -400,54 +463,61 @@ function ModelForm({ catalog, model, save, onDone }: { catalog: Catalog; model?:
     setChain(next);
   };
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
+  const submit = form.handleSubmit(async (v) => {
     setError("");
+    if (!model && catalog.models.some((m) => m.id === v.id.trim())) {
+      form.setError("id", { message: "Модель с таким идентификатором уже есть" });
+      return;
+    }
     try {
       const next: CatalogModel = {
-        id: f.id.trim(),
-        provider: f.provider,
-        upstream_model: f.upstream_model.trim(),
-        price_in: Number(f.price_in.replace(",", ".")) || 0,
-        price_out: Number(f.price_out.replace(",", ".")) || 0,
+        id: v.id.trim(),
+        provider: v.provider,
+        upstream_model: v.upstream_model.trim(),
+        price_in: toNumber(v.price_in),
+        price_out: toNumber(v.price_out),
         fallback: valid,
-        disabled: f.disabled,
+        disabled: v.disabled,
       };
       await save((c) => ({ providers: c.providers, models: model ? c.models.map((m) => (m.id === model.id ? next : m)) : [...c.models, next] }));
+      toast.success(model ? "Модель сохранена" : `Модель ${next.id} добавлена`);
       onDone();
     } catch (err) {
       setError(message(err));
-    } finally {
-      setBusy(false);
     }
-  };
+  });
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} noValidate className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Идентификатор" hint={model ? "Изменить идентификатор нельзя: на него ссылаются ключи и журнал." : "Это имя клиенты указывают в поле model."}>
-          <Input required autoFocus={!model} disabled={!!model} autoCapitalize="none" spellCheck={false} className="font-mono" value={f.id} onChange={set("id")} placeholder="gpt-4o-mini" />
+        <Field label="Идентификатор" hint={model ? "Изменить идентификатор нельзя: на него ссылаются ключи и журнал." : "Это имя клиенты указывают в поле model."} error={errors.id?.message}>
+          <Input autoFocus={!model} disabled={!!model} autoCapitalize="none" spellCheck={false} className="font-mono" placeholder="gpt-4o-mini" invalid={!!errors.id} {...form.register("id")} />
         </Field>
-        <Field label="Поставщик">
-          <Select value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>
-            {catalog.providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {zoneLabel[p.zone].toLowerCase()}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <Controller
+          control={form.control}
+          name="provider"
+          render={({ field }) => (
+            <Field as="div" label="Поставщик" error={errors.provider?.message}>
+              <Select
+                aria-label="Поставщик"
+                value={field.value}
+                onChange={field.onChange}
+                invalid={!!errors.provider}
+                options={catalog.providers.map((p) => ({ value: p.id, label: p.name, hint: zoneLabel[p.zone].toLowerCase(), dot: p.zone === "local" ? "var(--local)" : "var(--external)" }))}
+              />
+            </Field>
+          )}
+        />
       </div>
       <Field label="Имя модели у поставщика" hint="Если пусто, поставщику передаётся идентификатор.">
-        <Input spellCheck={false} className="font-mono" value={f.upstream_model} onChange={set("upstream_model")} placeholder={f.id || "gpt-4o-mini-2024-07-18"} />
+        <Input spellCheck={false} className="font-mono" placeholder={f.id || "gpt-4o-mini-2024-07-18"} {...form.register("upstream_model")} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Цена входа, ₽ за млн токенов">
-          <Input inputMode="decimal" value={f.price_in} onChange={set("price_in")} placeholder="0" />
+        <Field label="Цена входа, ₽ за млн токенов" error={errors.price_in?.message}>
+          <Input inputMode="decimal" placeholder="0" invalid={!!errors.price_in} {...form.register("price_in")} />
         </Field>
-        <Field label="Цена выхода, ₽ за млн токенов">
-          <Input inputMode="decimal" value={f.price_out} onChange={set("price_out")} placeholder="0" />
+        <Field label="Цена выхода, ₽ за млн токенов" error={errors.price_out?.message}>
+          <Input inputMode="decimal" placeholder="0" invalid={!!errors.price_out} {...form.register("price_out")} />
         </Field>
       </div>
 
@@ -470,13 +540,13 @@ function ModelForm({ catalog, model, save, onDone }: { catalog: Catalog; model?:
                   </span>
                 </span>
                 <Pill tone={p?.zone === "local" ? "green" : "blue"}>{p ? zoneLabel[p.zone] : "—"}</Pill>
-                <Button type="button" variant="ghost" size="icon" aria-label={`Поднять ${id}`} disabled={i === 0} onClick={() => move(i, -1)}>
+                <Button variant="ghost" size="icon" aria-label={`Поднять ${id}`} disabled={i === 0} onClick={() => move(i, -1)}>
                   <ArrowUp />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" aria-label={`Опустить ${id}`} disabled={i === valid.length - 1} onClick={() => move(i, 1)}>
+                <Button variant="ghost" size="icon" aria-label={`Опустить ${id}`} disabled={i === valid.length - 1} onClick={() => move(i, 1)}>
                   <ArrowDown />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" aria-label={`Убрать ${id} из цепочки`} onClick={() => setChain(valid.filter((x) => x !== id))}>
+                <Button variant="ghost" size="icon" aria-label={`Убрать ${id} из цепочки`} onClick={() => setChain(valid.filter((x) => x !== id))}>
                   <X />
                 </Button>
               </li>
@@ -484,25 +554,25 @@ function ModelForm({ catalog, model, save, onDone }: { catalog: Catalog; model?:
           })}
         </ol>
         {candidates.length > 0 ? (
-          <Select aria-label="Добавить резервную модель" className="mt-2" value="" onChange={(e) => e.target.value && setChain([...valid, e.target.value])}>
-            <option value="">Добавить резервную модель…</option>
-            {candidates.map((m) => {
+          <Select
+            aria-label="Добавить резервную модель"
+            className="mt-2"
+            value=""
+            placeholder="Добавить резервную модель…"
+            onChange={(v) => v && setChain([...valid, v])}
+            options={candidates.map((m) => {
               const p = catalog.providers.find((x) => x.id === m.provider);
-              return (
-                <option key={m.id} value={m.id}>
-                  {m.id} — {p?.name}, {p ? zoneLabel[p.zone].toLowerCase() : ""}
-                </option>
-              );
+              return { value: m.id, label: m.id, hint: p ? `${p.name}, ${zoneLabel[p.zone].toLowerCase()}` : undefined, dot: p?.zone === "local" ? "var(--local)" : "var(--external)" };
             })}
-          </Select>
+          />
         ) : (
           valid.length === 0 && <p className="mt-2 text-12 text-muted-foreground">Подходящих моделей для цепочки пока нет.</p>
         )}
       </div>
 
-      {model && <CheckBox checked={f.disabled} onChange={(v) => setF({ ...f, disabled: v })} label="Отключить модель" hint="Модель перестанет принимать запросы и будет пропускаться в резервных цепочках." />}
+      {model && <Controller control={form.control} name="disabled" render={({ field }) => <Switch checked={field.value} onChange={field.onChange} label="Отключить модель" hint="Модель перестанет принимать запросы и будет пропускаться в резервных цепочках." />} />}
       <ErrorNote>{error}</ErrorNote>
-      <Actions busy={busy} onDone={onDone} label={model ? "Сохранить" : "Добавить"} />
+      <Actions busy={isSubmitting} onDone={onDone} label={model ? "Сохранить" : "Добавить"} />
     </form>
   );
 }
@@ -537,6 +607,7 @@ function ResilienceSection({ admin }: { admin: boolean }) {
       const settings = Object.fromEntries(resilienceFields.map((f) => [f.key, Number(draft![f.key])])) as unknown as Resilience;
       res.setData(await api.saveResilience(res.data!.version, settings));
       setSaved(true);
+      toast.success("Параметры отказоустойчивости сохранены");
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
       setError(message(err));
