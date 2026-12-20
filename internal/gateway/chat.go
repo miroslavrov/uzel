@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miroslavrov/uzel/internal/anthropic"
 	"github.com/miroslavrov/uzel/internal/chat"
+	"github.com/miroslavrov/uzel/internal/mask"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/policy"
 	"github.com/miroslavrov/uzel/internal/store"
@@ -23,9 +25,32 @@ type usage struct {
 	CompletionTokens int `json:"completion_tokens"`
 }
 
+// Форматы входа шлюза.
+const (
+	apiOpenAI    = "openai"
+	apiAnthropic = "anthropic"
+)
+
 func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.Key) {
+	g.handle(w, r, key, apiOpenAI)
+}
+
+func (g *Gateway) handleMessages(w http.ResponseWriter, r *http.Request, key store.Key) {
+	g.handle(w, r, key, apiAnthropic)
+}
+
+// apiError отвечает ошибкой в формате того входа, на который пришёл запрос.
+func apiError(w http.ResponseWriter, api string, status int, code, msg string) {
+	if api == apiAnthropic {
+		writeJSON(w, status, anthropic.Error(status, msg))
+		return
+	}
+	writeError(w, status, code, msg)
+}
+
+func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, api string) {
 	started := time.Now()
-	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, Owner: key.Owner, Team: key.Team, Project: key.Project, API: "openai"}
+	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, Owner: key.Owner, Team: key.Team, Project: key.Project, API: api}
 	w.Header().Set("X-Uzel-Request-Id", rec.ID)
 	// Отказ пишется в журнал так же, как и успешный запрос.
 	fail := func(status int, code, msg string) {
@@ -34,7 +59,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		if rec.Decision != "" {
 			w.Header().Set("X-Uzel-Decision", rec.Decision)
 		}
-		writeError(w, status, code, msg)
+		apiError(w, api, status, code, msg)
 		g.logRequest(rec)
 	}
 
@@ -49,13 +74,13 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		fail(413, "request_too_large", "тело запроса слишком большое")
 		return
 	}
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
+	var original map[string]any
+	if err := json.Unmarshal(raw, &original); err != nil {
 		fail(400, "invalid_json", "тело запроса не является объектом JSON")
 		return
 	}
-	rec.ModelRequested, _ = body["model"].(string)
-	rec.Stream, _ = body["stream"].(bool)
+	rec.ModelRequested, _ = original["model"].(string)
+	rec.Stream, _ = original["stream"].(bool)
 
 	requested, ok := g.Models.Get(rec.ModelRequested)
 	if !ok {
@@ -66,13 +91,35 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		fail(403, "model_not_allowed", fmt.Sprintf("ключу не разрешена модель %q", requested.ID))
 		return
 	}
+	// Модели получают запрос в формате OpenAI, каким бы ни был вход.
+	body := original
+	if api == apiAnthropic {
+		if body, err = anthropic.ToOpenAI(original); err != nil {
+			fail(400, "invalid_request", err.Error())
+			return
+		}
+	}
 
 	// Проверяются все сообщения запроса, включая результаты инструментов.
-	res := g.Checker.Check(r.Context(), chat.Extract(body))
-	rec.Decision, rec.Reason = string(res.Action), res.Reason
-	rec.Findings, rec.PolicyVersion = res.Findings, res.PolicyVersion
+	res := g.Checker.Check(r.Context(), chat.Extract(original))
+	rec.Reason, rec.Findings, rec.PolicyVersion = res.Reason, res.Findings, res.PolicyVersion
 
-	target, code, msg := g.route(requested, res.Action)
+	// Маскирование нужно, только если запрос действительно уходит наружу.
+	action := res.Action
+	var masker *mask.Masker
+	if action == policy.Mask {
+		if requested.Zone == models.ZoneLocal {
+			action = policy.Local
+		} else if masked, m, ok := g.Checker.Mask(body, res.Findings); ok {
+			body, masker = masked, m
+		} else {
+			// Замаскировать не удалось: запрос остаётся в локальной зоне.
+			action = policy.Local
+		}
+	}
+	rec.Decision = string(action)
+
+	target, code, msg := g.route(requested, action)
 	if code != "" {
 		fail(403, code, msg)
 		return
@@ -100,10 +147,11 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 	}
 
 	w.Header().Set("X-Uzel-Decision", rec.Decision)
+	out := &reply{w: w, api: api, model: rec.ModelRequested, masker: masker}
 	for i, m := range candidates {
 		last := i == len(candidates)-1
 		rec.ModelUsed, rec.Zone, rec.Fallback = m.ID, m.Zone, i > 0
-		status, u, err := g.forward(w, r, m, body, rec.Stream, last)
+		status, u, err := g.forward(out, r, m, body, rec.Stream, last)
 		if errors.Is(err, errRetry) {
 			g.Log.Warn("модель недоступна, переход к резервной", "model", m.ID, "status", status)
 			continue
@@ -125,13 +173,12 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 // route выбирает модель по решению проверки.
 func (g *Gateway) route(requested models.Model, action policy.Action) (m models.Model, code, msg string) {
 	switch action {
-	case policy.External:
+	case policy.External, policy.Mask:
+		// Запрос с действием «маскирование» приходит сюда уже замаскированным.
 		return requested, "", ""
 	case policy.Block:
 		return m, "blocked_by_policy", "запрос отклонён политикой безопасности: в нём найдены данные, которые запрещено передавать моделям"
 	default:
-		// Маскирование появится на третьем этапе; до тех пор применяется
-		// более строгое действие — локальная модель.
 		if requested.Zone == models.ZoneLocal {
 			return requested, "", ""
 		}
@@ -149,44 +196,45 @@ var errRetry = errors.New("retry")
 // forward отправляет запрос модели и передаёт ответ клиенту.
 // Пока клиенту ничего не отправлено, сбой модели возвращается как errRetry,
 // если есть следующая модель в резервной цепочке.
-func (g *Gateway) forward(w http.ResponseWriter, r *http.Request, m models.Model, body map[string]any, stream, last bool) (int, usage, error) {
+func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[string]any, stream, last bool) (int, usage, error) {
 	var u usage
-	out := make(map[string]any, len(body)+1)
+	w := out.w
+	send := make(map[string]any, len(body)+1)
 	for k, v := range body {
-		out[k] = v
+		send[k] = v
 	}
-	out["model"] = m.Upstream()
+	send["model"] = m.Upstream()
 	if stream {
 		// Без этого параметра поставщик не сообщает расход токенов в потоке.
-		opts, _ := out["stream_options"].(map[string]any)
+		opts, _ := send["stream_options"].(map[string]any)
 		merged := map[string]any{"include_usage": true}
 		for k, v := range opts {
 			if k != "include_usage" {
 				merged[k] = v
 			}
 		}
-		out["stream_options"] = merged
+		send["stream_options"] = merged
 	}
-	payload, err := json.Marshal(out)
+	payload, err := json.Marshal(send)
 	if err != nil {
-		writeError(w, 500, "internal_error", "не удалось подготовить запрос")
+		apiError(w, out.api, 500, "internal_error", "не удалось подготовить запрос")
 		return 500, u, err
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		writeError(w, 500, "internal_error", "некорректный адрес модели")
+		apiError(w, out.api, 500, "internal_error", "некорректный адрес модели")
 		return 500, u, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if m.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+m.APIKey)
 	}
-	resp, err := g.Client.Do(req)
+	resp, err := g.clientFor(m).Do(req)
 	if err != nil {
 		if !last && r.Context().Err() == nil {
 			return 502, u, errRetry
 		}
-		writeError(w, 502, "upstream_unavailable", "модель недоступна")
+		apiError(w, out.api, 502, "upstream_unavailable", "модель недоступна")
 		return 502, u, err
 	}
 	defer resp.Body.Close()
@@ -196,16 +244,14 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request, m models.Model
 	}
 
 	w.Header().Set("X-Uzel-Model", m.ID)
-	for _, h := range []string{"Content-Type", "Retry-After"} {
-		if v := resp.Header.Get(h); v != "" {
-			w.Header().Set(h, v)
-		}
+	if v := resp.Header.Get("Retry-After"); v != "" {
+		w.Header().Set("Retry-After", v)
 	}
-	isStream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
-	if !isStream {
+	contentType := resp.Header.Get("Content-Type")
+	if !strings.HasPrefix(contentType, "text/event-stream") {
 		data, err := io.ReadAll(resp.Body)
 		if err != nil {
-			writeError(w, 502, "upstream_error", "ответ модели оборван")
+			apiError(w, out.api, 502, "upstream_error", "ответ модели оборван")
 			return 502, u, err
 		}
 		var parsed struct {
@@ -214,11 +260,11 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request, m models.Model
 		if json.Unmarshal(data, &parsed) == nil && parsed.Usage != nil {
 			u = *parsed.Usage
 		}
-		w.WriteHeader(resp.StatusCode)
-		w.Write(data)
+		out.whole(resp.StatusCode, contentType, data)
 		return resp.StatusCode, u, nil
 	}
 
+	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
@@ -234,17 +280,23 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request, m models.Model
 					u = *chunk.Usage
 				}
 			}
-			if _, werr := w.Write(line); werr != nil {
+			if werr := out.line(line); werr != nil {
 				return resp.StatusCode, u, werr
 			}
 			if flusher != nil && (len(line) <= 2 || err != nil) {
 				flusher.Flush()
 			}
 		}
-		if err == io.EOF {
-			return resp.StatusCode, u, nil
-		}
 		if err != nil {
+			// Поток мог оборваться без завершающей записи: клиент всё равно
+			// должен получить придержанный текст и корректное окончание.
+			out.end()
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if err == io.EOF {
+				return resp.StatusCode, u, nil
+			}
 			return resp.StatusCode, u, err
 		}
 	}

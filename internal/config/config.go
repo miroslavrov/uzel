@@ -7,6 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/miroslavrov/uzel/internal/detect"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/policy"
 )
@@ -23,6 +24,11 @@ type Config struct {
 	Models []models.Model `yaml:"models"`
 	// Policy — начальная политика. Применяется, пока в базе нет ни одной версии.
 	Policy policy.Policy `yaml:"policy"`
+	// Detector — детектор внутренних документов на локальной модели.
+	Detector detect.Config `yaml:"detector"`
+	// EgressURL — адрес компонента исходящих соединений. Если задан,
+	// внешние модели вызываются только через него.
+	EgressURL string `yaml:"egress_url"`
 
 	DatabaseURL string `yaml:"-"`
 	AdminToken  string `yaml:"-"`
@@ -53,6 +59,9 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Mode != ModeHybrid && c.Mode != ModeLocalOnly {
 		return nil, fmt.Errorf("mode: допустимы %s и %s", ModeHybrid, ModeLocalOnly)
+	}
+	if v := os.Getenv("UZEL_EGRESS_URL"); v != "" {
+		c.EgressURL = v
 	}
 	c.DatabaseURL = os.Getenv("UZEL_DATABASE_URL")
 	c.WebDir = os.Getenv("UZEL_WEB_DIR")

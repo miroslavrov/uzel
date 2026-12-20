@@ -87,3 +87,45 @@ func walk(v any, parts *[]string) {
 		}
 	}
 }
+
+// Map возвращает копию тела запроса, в которой каждая строка, видимая модели,
+// заменена результатом fn. Обходятся те же поля, что и в Extract.
+func Map(body map[string]any, fn func(string) string) map[string]any {
+	out := make(map[string]any, len(body))
+	for k, v := range body {
+		switch k {
+		case "system", "tools", "messages", "prompt", "input":
+			out[k] = mapValue(v, fn)
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func mapValue(v any, fn func(string) string) any {
+	switch x := v.(type) {
+	case string:
+		if strings.HasPrefix(x, "data:") || strings.TrimSpace(x) == "" {
+			return x
+		}
+		return fn(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = mapValue(e, fn)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			if skipKeys[k] {
+				out[k] = e
+			} else {
+				out[k] = mapValue(e, fn)
+			}
+		}
+		return out
+	}
+	return v
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/miroslavrov/uzel/internal/check"
 	"github.com/miroslavrov/uzel/internal/config"
+	"github.com/miroslavrov/uzel/internal/detect"
 	"github.com/miroslavrov/uzel/internal/gateway"
 	"github.com/miroslavrov/uzel/internal/models"
 	"github.com/miroslavrov/uzel/internal/store"
@@ -70,6 +72,18 @@ func run(path string, log *slog.Logger) error {
 	}
 	gw := gateway.New(st, ch, reg, cfg.AdminToken, cfg.Mode, log)
 	gw.WebDir = cfg.WebDir
+	if cfg.EgressURL != "" {
+		if err := gw.UseEgress(cfg.EgressURL); err != nil {
+			return err
+		}
+	}
+	if cfg.Detector.Enabled {
+		m, ok := reg.Get(cfg.Detector.Model)
+		if !ok || m.Zone != models.ZoneLocal {
+			return fmt.Errorf("detector.model: нужна подключённая модель локальной зоны, получено %q", cfg.Detector.Model)
+		}
+		ch.Detector = detect.New(cfg.Detector, func() (models.Model, bool) { return reg.Get(cfg.Detector.Model) }, gw.Client)
+	}
 
 	// Действует последняя версия политики из базы; файл задаёт только начальную.
 	pol := cfg.Policy
@@ -95,7 +109,7 @@ func run(path string, log *slog.Logger) error {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Info("шлюз запущен", "listen", cfg.Listen, "mode", cfg.Mode, "models", len(set), "policy", pol.Version)
+	log.Info("шлюз запущен", "listen", cfg.Listen, "mode", cfg.Mode, "models", len(set), "policy", pol.Version, "detector", cfg.Detector.Enabled, "egress", cfg.EgressURL != "")
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

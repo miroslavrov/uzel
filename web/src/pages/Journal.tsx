@@ -157,6 +157,7 @@ function Details({ row, onClose }: { row: RequestLog | null; onClose: () => void
             <Pill tone={r.status >= 400 ? "orange" : "muted"}>Ответ {r.status}</Pill>
             {r.fallback && <Pill tone="orange">Резервная модель</Pill>}
             {r.stream && <Pill>Поток</Pill>}
+            <Pill>{r.api === "anthropic" ? "API Anthropic" : "API OpenAI"}</Pill>
             <Pill>Политика v{r.policy_version}</Pill>
           </div>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-13 sm:grid-cols-2">
@@ -179,7 +180,8 @@ function Details({ row, onClose }: { row: RequestLog | null; onClose: () => void
                     <span className="text-muted-foreground">{classLabel[f.class] ?? f.class}</span>
                     {f.decoded && <Pill tone="purple">в закодированном виде</Pill>}
                     <span className="ml-auto text-12 tabular-nums text-muted-foreground">
-                      {f.message >= 0 ? `сообщение ${f.message + 1}` : f.message === -1 ? "системная подсказка" : f.message === -2 ? "описания инструментов" : "текст запроса"}, символы {f.start}–{f.end}
+                      {f.message >= 0 ? `сообщение ${f.message + 1}` : f.message === -1 ? "системная подсказка" : f.message === -2 ? "описания инструментов" : "текст запроса"}
+                      {f.rule !== "detector" && `, символы ${f.start}–${f.end}`}
                     </span>
                   </div>
                 ))}

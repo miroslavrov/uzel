@@ -15,6 +15,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks: [inner]
+
+  # Компонент исходящих соединений: единственный, кто видит внешнюю сеть.
+  egress:
+    build: .
+    entrypoint: ["uzel-egress"]
+    command: ["-allow", "model-external:9000"]
+    networks: [inner, outer]
 
   db:
     image: postgres:16-alpine
@@ -29,16 +37,25 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    networks: [inner]
 
   model-local:
     build: .
     entrypoint: ["uzel-mock"]
     command: ["-name", "локальная"]
+    networks: [inner]
 
   model-external:
     build: .
     entrypoint: ["uzel-mock"]
     command: ["-name", "внешняя"]
+    networks: [outer]
+
+# Внешняя учебная модель находится в сети outer, шлюз — в сети inner.
+# Дойти до модели шлюз может только через компонент исходящих соединений.
+networks:
+  inner:
+  outer:
 
 volumes:
   db:

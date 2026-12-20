@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -30,6 +31,9 @@ type Gateway struct {
 	Log        *slog.Logger
 	// Client выполняет запросы к моделям.
 	Client *http.Client
+	// Egress выполняет запросы к внешним моделям через компонент исходящих
+	// соединений. Если не задан, внешние модели вызываются напрямую.
+	Egress *http.Client
 	// WebDir — каталог с собранной панелью; пустая строка отключает её раздачу.
 	WebDir string
 
@@ -56,6 +60,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 
 	mux.HandleFunc("POST /v1/chat/completions", g.withKey(g.handleChat))
+	mux.HandleFunc("POST /v1/messages", g.withKey(g.handleMessages))
 	mux.HandleFunc("GET /v1/models", g.withKey(g.handleModels))
 
 	mux.HandleFunc("GET /admin/api/keys", g.withAdmin(g.adminListKeys))
@@ -75,6 +80,28 @@ func (g *Gateway) Handler() http.Handler {
 		mux.Handle("/", g.webHandler())
 	}
 	return mux
+}
+
+// UseEgress направляет запросы к внешним моделям через прокси по адресу rawURL.
+func (g *Gateway) UseEgress(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("egress_url: некорректный адрес %q", rawURL)
+	}
+	g.Egress = &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyURL(u),
+		MaxIdleConnsPerHost:   64,
+		ResponseHeaderTimeout: 5 * time.Minute,
+		IdleConnTimeout:       90 * time.Second,
+	}}
+	return nil
+}
+
+func (g *Gateway) clientFor(m models.Model) *http.Client {
+	if m.Zone == models.ZoneExternal && g.Egress != nil {
+		return g.Egress
+	}
+	return g.Client
 }
 
 // ApplyPolicy проверяет политику и делает её действующей.
