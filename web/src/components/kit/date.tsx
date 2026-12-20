@@ -41,7 +41,7 @@ const classNames = {
   disabled: "pointer-events-none text-disabled opacity-50",
   range_start: "rounded-l-md bg-brand-tint",
   range_end: "rounded-r-md bg-brand-tint",
-  range_middle: "bg-brand-tint [&>button]:!bg-transparent [&>button]:!text-foreground",
+  range_middle: "bg-brand-tint [&&>button]:!bg-transparent [&&>button]:!text-foreground",
   hidden: "invisible",
 };
 
