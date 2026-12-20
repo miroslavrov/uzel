@@ -24,7 +24,7 @@ const actions: [RegExp, string][] = [
 ];
 const actionLabel = (a: string) => actions.find(([re]) => re.test(a))?.[1] ?? a;
 
-const roleTone = { admin: "blue", security: "orange", lead: "green", viewer: "muted" } as const;
+const roleTone = { admin: "blue", security: "orange", lead: "green", viewer: "muted", developer: "purple" } as const;
 const roles: Role[] = ["viewer", "lead", "security", "admin"];
 
 function Avatar({ name, muted }: { name: string; muted?: boolean }) {

@@ -216,6 +216,7 @@ type Store interface {
 	Accounts
 	// Analytics — журнал по курсору, агрегаты, сеансы и оповещения (analytics.go).
 	Analytics
+	Cabinet
 
 	Ping(ctx context.Context) error
 	Close()

@@ -166,6 +166,7 @@ func (m *Memory) DeleteUser(_ context.Context, id string) error {
 		return ErrNotFound
 	}
 	delete(a.users, id)
+	m.cab().dropUser(id)
 	for sid, s := range a.sessions {
 		if s.UserID == id {
 			delete(a.sessions, sid)
