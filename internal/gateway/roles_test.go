@@ -213,3 +213,16 @@ func TestUserTeam(t *testing.T) {
 		t.Fatalf("неизвестная роль: %d", resp.StatusCode)
 	}
 }
+
+// TestEmptyPolicyRejected: пустое тело не должно сбрасывать политику к значениям по умолчанию.
+func TestEmptyPolicyRejected(t *testing.T) {
+	e := setup(t)
+	tok := e.token(t, "sec", store.RoleSecurity)
+	_, before := e.do(t, "GET", "/admin/api/policy", tok, "")
+	if resp, body := e.do(t, "PUT", "/admin/api/policy", tok, "{}"); resp.StatusCode != 400 {
+		t.Fatalf("ожидался 400, получено %d: %s", resp.StatusCode, body)
+	}
+	if _, after := e.do(t, "GET", "/admin/api/policy", tok, ""); after != before {
+		t.Fatalf("политика изменилась:\n%s\n%s", before, after)
+	}
+}
