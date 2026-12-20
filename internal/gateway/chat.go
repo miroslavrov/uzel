@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ type usage struct {
 
 func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.Key) {
 	started := time.Now()
-	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, API: "openai"}
+	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, Owner: key.Owner, Team: key.Team, Project: key.Project, API: "openai"}
 	w.Header().Set("X-Uzel-Request-Id", rec.ID)
 	// Отказ пишется в журнал так же, как и успешный запрос.
 	fail := func(status int, code, msg string) {
@@ -35,6 +36,12 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		}
 		writeError(w, status, code, msg)
 		g.logRequest(rec)
+	}
+
+	if ok, wait := g.limiter.allow(key.ID, key.RPM); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		fail(429, "rate_limit_exceeded", fmt.Sprintf("превышен предел ключа: %d запросов в минуту", key.RPM))
+		return
 	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
@@ -70,6 +77,19 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		fail(403, code, msg)
 		return
 	}
+	// Бюджет ограничивает только платные внешние модели: локальные остаются доступны.
+	if target.Zone == models.ZoneExternal {
+		b, err := g.budgetExceeded(r.Context(), key)
+		if err != nil {
+			g.Log.Error("проверка бюджета", "err", err)
+			fail(503, "storage_unavailable", "не удалось проверить бюджет")
+			return
+		}
+		if b != nil {
+			fail(429, "budget_exceeded", budgetMessage(b))
+			return
+		}
+	}
 	// Запрос, направленный в локальную модель, не может уйти во внешнюю по резервной цепочке.
 	localOnly := target.Zone == models.ZoneLocal
 	candidates := []models.Model{target}
@@ -98,6 +118,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request, key store.K
 		break
 	}
 	rec.DurationMS = int(time.Since(started).Milliseconds())
+	g.budgets.addSpend(key, rec.Cost)
 	g.logRequest(rec)
 }
 

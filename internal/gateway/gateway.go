@@ -30,12 +30,18 @@ type Gateway struct {
 	Log        *slog.Logger
 	// Client выполняет запросы к моделям.
 	Client *http.Client
+	// WebDir — каталог с собранной панелью; пустая строка отключает её раздачу.
+	WebDir string
+
+	limiter *rateLimiter
+	budgets *budgetCache
 }
 
 // New создаёт шлюз с настройками по умолчанию.
 func New(st store.Store, ch *check.Checker, reg *models.Registry, adminToken, mode string, log *slog.Logger) *Gateway {
 	return &Gateway{
 		Store: st, Checker: ch, Models: reg, AdminToken: adminToken, Mode: mode, Log: log,
+		limiter: newRateLimiter(), budgets: newBudgetCache(),
 		Client: &http.Client{Transport: &http.Transport{
 			MaxIdleConnsPerHost:   64,
 			ResponseHeaderTimeout: 5 * time.Minute,
@@ -60,6 +66,14 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("PUT /admin/api/policy", g.withAdmin(g.adminPutPolicy))
 	mux.HandleFunc("GET /admin/api/policy/history", g.withAdmin(g.adminPolicyHistory))
 	mux.HandleFunc("GET /admin/api/models", g.withAdmin(g.adminListModels))
+	mux.HandleFunc("GET /admin/api/me", g.withAdmin(g.adminMe))
+	mux.HandleFunc("GET /admin/api/stats", g.withAdmin(g.adminStats))
+	mux.HandleFunc("GET /admin/api/budgets", g.withAdmin(g.adminListBudgets))
+	mux.HandleFunc("POST /admin/api/budgets", g.withAdmin(g.adminCreateBudget))
+	mux.HandleFunc("DELETE /admin/api/budgets/{id}", g.withAdmin(g.adminDeleteBudget))
+	if g.WebDir != "" {
+		mux.Handle("/", g.webHandler())
+	}
 	return mux
 }
 

@@ -101,11 +101,11 @@ func (p *Postgres) migrate(ctx context.Context) error {
 
 func (p *Postgres) Close() { p.db.Close() }
 
-const keyCols = `id, name, owner, prefix, hash, models, created_at, expires_at, revoked_at`
+const keyCols = `id, name, owner, prefix, hash, models, created_at, expires_at, revoked_at, team, project, rpm`
 
 func scanKey(row pgx.Row) (Key, error) {
 	var k Key
-	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.Prefix, &k.Hash, &k.Models, &k.CreatedAt, &k.ExpiresAt, &k.RevokedAt)
+	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.Prefix, &k.Hash, &k.Models, &k.CreatedAt, &k.ExpiresAt, &k.RevokedAt, &k.Team, &k.Project, &k.RPM)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, ErrNotFound
 	}
@@ -116,8 +116,8 @@ func (p *Postgres) CreateKey(ctx context.Context, k Key) error {
 	if k.Models == nil {
 		k.Models = []string{}
 	}
-	_, err := p.db.Exec(ctx, `insert into keys(`+keyCols+`) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		k.ID, k.Name, k.Owner, k.Prefix, k.Hash, k.Models, k.CreatedAt, k.ExpiresAt, k.RevokedAt)
+	_, err := p.db.Exec(ctx, `insert into keys(`+keyCols+`) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		k.ID, k.Name, k.Owner, k.Prefix, k.Hash, k.Models, k.CreatedAt, k.ExpiresAt, k.RevokedAt, k.Team, k.Project, k.RPM)
 	return err
 }
 
@@ -162,10 +162,10 @@ func (p *Postgres) InsertRequest(ctx context.Context, r Request) error {
 		findings = []byte("[]")
 	}
 	_, err = p.db.Exec(ctx, `insert into requests(id, time, key_id, key_name, api, model_requested, model_used, zone,
-		decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback)
-		values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project)
+		values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
 		r.ID, r.Time, r.KeyID, r.KeyName, r.API, r.ModelRequested, r.ModelUsed, r.Zone,
-		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback)
+		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback, r.Owner, r.Team, r.Project)
 	return err
 }
 
@@ -190,7 +190,7 @@ func (p *Postgres) ListRequests(ctx context.Context, f RequestFilter) ([]Request
 		limit = 100
 	}
 	q := `select id, time, key_id, key_name, api, model_requested, model_used, zone, decision, reason, findings,
-		policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback from requests`
+		policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project from requests`
 	if len(where) > 0 {
 		q += " where " + strings.Join(where, " and ")
 	}
@@ -205,7 +205,7 @@ func (p *Postgres) ListRequests(ctx context.Context, f RequestFilter) ([]Request
 		var r Request
 		var findings []byte
 		if err := rows.Scan(&r.ID, &r.Time, &r.KeyID, &r.KeyName, &r.API, &r.ModelRequested, &r.ModelUsed, &r.Zone, &r.Decision, &r.Reason, &findings,
-			&r.PolicyVersion, &r.Status, &r.Error, &r.TokensIn, &r.TokensOut, &r.Cost, &r.DurationMS, &r.Stream, &r.Fallback); err != nil {
+			&r.PolicyVersion, &r.Status, &r.Error, &r.TokensIn, &r.TokensOut, &r.Cost, &r.DurationMS, &r.Stream, &r.Fallback, &r.Owner, &r.Team, &r.Project); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(findings, &r.Findings); err != nil {
@@ -277,4 +277,130 @@ func (p *Postgres) ListPolicies(ctx context.Context) ([]PolicyVersion, error) {
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+func (p *Postgres) CreateBudget(ctx context.Context, b Budget) error {
+	_, err := p.db.Exec(ctx, `insert into budgets(id, scope, subject, period, limit_rub, created_at) values($1,$2,$3,$4,$5,$6)`,
+		b.ID, b.Scope, b.Subject, b.Period, b.Limit, b.CreatedAt)
+	return err
+}
+
+func (p *Postgres) ListBudgets(ctx context.Context) ([]Budget, error) {
+	rows, err := p.db.Query(ctx, `select id, scope, subject, period, limit_rub, created_at from budgets order by created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Budget{}
+	for rows.Next() {
+		var b Budget
+		if err := rows.Scan(&b.ID, &b.Scope, &b.Subject, &b.Period, &b.Limit, &b.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) DeleteBudget(ctx context.Context, id string) error {
+	tag, err := p.db.Exec(ctx, `delete from budgets where id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Имена столбцов берутся только из этой таблицы, в запрос не попадает ввод пользователя.
+var scopeColumn = map[string]string{ScopeKey: "key_id", ScopeOwner: "owner", ScopeTeam: "team", ScopeProject: "project"}
+
+func (p *Postgres) Spend(ctx context.Context, scope, subject string, from time.Time) (float64, error) {
+	var sum float64
+	if scope == ScopeGlobal {
+		err := p.db.QueryRow(ctx, `select coalesce(sum(cost),0) from requests where time >= $1`, from).Scan(&sum)
+		return sum, err
+	}
+	col, ok := scopeColumn[scope]
+	if !ok {
+		return 0, fmt.Errorf("неизвестная область %q", scope)
+	}
+	err := p.db.QueryRow(ctx, `select coalesce(sum(cost),0) from requests where time >= $1 and `+col+` = $2`, from, subject).Scan(&sum)
+	return sum, err
+}
+
+func (p *Postgres) Stats(ctx context.Context, from, to time.Time) (Stats, error) {
+	st := Stats{Decisions: map[string]int{}, Classes: map[string]int{}, Days: []Day{}}
+	const agg = `count(*), coalesce(sum(tokens_in),0), coalesce(sum(tokens_out),0), coalesce(sum(cost),0)`
+	const where = ` from requests where time >= $1 and time < $2`
+	if err := p.db.QueryRow(ctx, `select `+agg+where, from, to).Scan(&st.Total.Requests, &st.Total.TokensIn, &st.Total.TokensOut, &st.Total.Cost); err != nil {
+		return st, err
+	}
+
+	counts := func(q string, into map[string]int) error {
+		rows, err := p.db.Query(ctx, q, from, to)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			var n int
+			if err := rows.Scan(&name, &n); err != nil {
+				return err
+			}
+			into[name] = n
+		}
+		return rows.Err()
+	}
+	if err := counts(`select decision, count(*)`+where+` and decision <> '' group by 1`, st.Decisions); err != nil {
+		return st, err
+	}
+	if err := counts(`select f->>'class', count(distinct r.id) from requests r, jsonb_array_elements(r.findings) f
+		where r.time >= $1 and r.time < $2 group by 1`, st.Classes); err != nil {
+		return st, err
+	}
+
+	rows, err := p.db.Query(ctx, `select to_char(time at time zone 'UTC', 'YYYY-MM-DD') d, `+agg+`,
+		count(*) filter (where decision='external'), count(*) filter (where decision='mask'),
+		count(*) filter (where decision='local'), count(*) filter (where decision='block')`+where+` group by 1 order by 1`, from, to)
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var d Day
+		if err := rows.Scan(&d.Date, &d.Requests, &d.TokensIn, &d.TokensOut, &d.Cost, &d.External, &d.Mask, &d.Local, &d.Block); err != nil {
+			rows.Close()
+			return st, err
+		}
+		st.Days = append(st.Days, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return st, err
+	}
+
+	group := func(col string) ([]Group, error) {
+		rows, err := p.db.Query(ctx, `select `+col+`, `+agg+where+` and `+col+` <> '' group by 1 order by 5 desc, 2 desc, 1 limit 50`, from, to)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []Group{}
+		for rows.Next() {
+			var g Group
+			if err := rows.Scan(&g.Name, &g.Requests, &g.TokensIn, &g.TokensOut, &g.Cost); err != nil {
+				return nil, err
+			}
+			out = append(out, g)
+		}
+		return out, rows.Err()
+	}
+	for col, dst := range map[string]*[]Group{"model_used": &st.Models, "key_name": &st.Keys, "owner": &st.Owners, "team": &st.Teams, "project": &st.Projects} {
+		if *dst, err = group(col); err != nil {
+			return st, err
+		}
+	}
+	return st, nil
 }

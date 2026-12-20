@@ -17,9 +17,13 @@ var ErrNotFound = errors.New("не найдено")
 
 // Key — виртуальный ключ. Сам ключ не хранится, только его хеш.
 type Key struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Owner     string     `json:"owner"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Owner   string `json:"owner"`
+	Team    string `json:"team"`
+	Project string `json:"project"`
+	// RPM — предел запросов в минуту, 0 — без ограничения.
+	RPM       int        `json:"rpm"`
 	Prefix    string     `json:"prefix"`
 	Hash      string     `json:"-"`
 	Models    []string   `json:"models"`
@@ -52,6 +56,9 @@ type Request struct {
 	Time           time.Time        `json:"time"`
 	KeyID          string           `json:"key_id"`
 	KeyName        string           `json:"key_name"`
+	Owner          string           `json:"owner"`
+	Team           string           `json:"team"`
+	Project        string           `json:"project"`
 	API            string           `json:"api"`
 	ModelRequested string           `json:"model_requested"`
 	ModelUsed      string           `json:"model_used"`
@@ -85,6 +92,89 @@ type PolicyVersion struct {
 	Author    string        `json:"author"`
 }
 
+// Области действия бюджета.
+const (
+	ScopeGlobal  = "global"
+	ScopeKey     = "key"
+	ScopeOwner   = "owner"
+	ScopeTeam    = "team"
+	ScopeProject = "project"
+)
+
+// Budget — предел расходов в рублях за период для области: всей установки,
+// ключа, владельца, команды или проекта.
+type Budget struct {
+	ID        string    `json:"id"`
+	Scope     string    `json:"scope"`
+	Subject   string    `json:"subject"`
+	Period    string    `json:"period"` // day или month
+	Limit     float64   `json:"limit"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// PeriodStart возвращает начало текущего периода бюджета (по UTC).
+func (b Budget) PeriodStart(now time.Time) time.Time {
+	now = now.UTC()
+	if b.Period == "day" {
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// AppliesTo сообщает, относится ли бюджет к запросам ключа.
+func (b Budget) AppliesTo(k Key) bool {
+	switch b.Scope {
+	case ScopeGlobal:
+		return true
+	case ScopeKey:
+		return b.Subject == k.ID
+	case ScopeOwner:
+		return b.Subject != "" && b.Subject == k.Owner
+	case ScopeTeam:
+		return b.Subject != "" && b.Subject == k.Team
+	case ScopeProject:
+		return b.Subject != "" && b.Subject == k.Project
+	}
+	return false
+}
+
+// Totals — суммарные показатели.
+type Totals struct {
+	Requests  int     `json:"requests"`
+	TokensIn  int     `json:"tokens_in"`
+	TokensOut int     `json:"tokens_out"`
+	Cost      float64 `json:"cost"`
+}
+
+// Group — показатели по одному значению разреза (модель, ключ, команда и так далее).
+type Group struct {
+	Name string `json:"name"`
+	Totals
+}
+
+// Day — показатели за сутки (по UTC) с разбивкой по решениям.
+type Day struct {
+	Date string `json:"date"`
+	Totals
+	External int `json:"external"`
+	Mask     int `json:"mask"`
+	Local    int `json:"local"`
+	Block    int `json:"block"`
+}
+
+// Stats — сводка для панели за период.
+type Stats struct {
+	Total     Totals         `json:"total"`
+	Decisions map[string]int `json:"decisions"`
+	Classes   map[string]int `json:"classes"` // число запросов со срабатыванием по классам данных
+	Days      []Day          `json:"days"`
+	Models    []Group        `json:"models"`
+	Keys      []Group        `json:"keys"`
+	Owners    []Group        `json:"owners"`
+	Teams     []Group        `json:"teams"`
+	Projects  []Group        `json:"projects"`
+}
+
 // Store — интерфейс хранилища. Реализации: PostgreSQL и память (для тестов и стенда).
 type Store interface {
 	CreateKey(ctx context.Context, k Key) error
@@ -98,6 +188,14 @@ type Store interface {
 	SavePolicy(ctx context.Context, p policy.Policy, author string) (int, error)
 	LatestPolicy(ctx context.Context) (PolicyVersion, error)
 	ListPolicies(ctx context.Context) ([]PolicyVersion, error)
+
+	CreateBudget(ctx context.Context, b Budget) error
+	ListBudgets(ctx context.Context) ([]Budget, error)
+	DeleteBudget(ctx context.Context, id string) error
+	// Spend возвращает расходы области с указанного момента.
+	Spend(ctx context.Context, scope, subject string, from time.Time) (float64, error)
+	// Stats возвращает сводку за период [from, to).
+	Stats(ctx context.Context, from, to time.Time) (Stats, error)
 
 	Close()
 }
