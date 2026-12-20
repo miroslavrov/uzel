@@ -143,7 +143,7 @@ func (g *Gateway) adminPolicyHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) adminListModels(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"models": g.Models.List(), "mode": g.Mode})
+	writeJSON(w, 200, map[string]any{"models": g.Models.List(), "mode": g.Mode, "detector": g.Checker.Detector != nil, "egress": g.Egress != nil})
 }
 
 func (g *Gateway) storageError(w http.ResponseWriter, err error) {

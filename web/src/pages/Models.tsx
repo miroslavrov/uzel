@@ -1,5 +1,5 @@
 import { ArrowRight, Boxes } from "lucide-react";
-import { Card, Empty, ErrorNote, Loading, Page, Pill } from "../components/ui";
+import { Card, Empty, ErrorNote, Loading, Page, Pill, Row } from "../components/ui";
 import { api } from "../lib/api";
 import { useData } from "../lib/useData";
 import { rub } from "../lib/utils";
@@ -16,6 +16,16 @@ export function Models() {
       }
     >
       <ErrorNote>{error}</ErrorNote>
+      {data && (
+        <Card className="divide-y divide-border">
+          <Row label="Детектор внутренних документов" hint="Локальная модель оценивает тексты, в которых жёсткие правила ничего не нашли.">
+            <Pill tone={data.detector ? "green" : "muted"}>{data.detector ? "Включён" : "Выключен"}</Pill>
+          </Row>
+          <Row label="Компонент исходящих соединений" hint="Внешние модели вызываются только через прокси со списком разрешённых адресов.">
+            <Pill tone={data.egress ? "green" : "muted"}>{data.egress ? "Подключён" : "Не используется"}</Pill>
+          </Row>
+        </Card>
+      )}
       {!data ? (
         !error && <Loading />
       ) : data.models.length === 0 ? (

@@ -27,7 +27,7 @@ export const classHint: Record<DataClass, string> = {
   secret: "Ключи, токены, пароли, закрытые ключи",
   personal: "ИНН, СНИЛС, паспорт, карты, счета, телефоны",
   internal: "Домены, репозитории, подсети и названия из словаря",
-  document: "Тексты, которые детектор отнёс к внутренним документам",
+  document: "Тексты, которые детектор на локальной модели отнёс к внутренним документам",
 };
 
 export const classes: DataClass[] = ["secret", "personal", "internal", "document"];
@@ -66,6 +66,7 @@ const ruleNames: Record<string, string> = {
   internal_address: "внутренний адрес",
   codename: "кодовое название",
   custom_regex: "правило организации",
+  detector: "внутренний документ",
 };
 
 export const ruleLabel = (rule: string) => ruleNames[rule] ?? rule;
@@ -73,6 +74,7 @@ export const ruleLabel = (rule: string) => ruleNames[rule] ?? rule;
 // Причина решения: «secret:jwt,personal:inn» → «JWT, ИНН».
 export function reasonLabel(reason: string) {
   if (!reason || reason === "clean") return "Ничего не найдено";
+  if (reason === "check_error:detector") return "Сбой детектора";
   if (reason.startsWith("check_error")) return "Сбой проверки";
   return reason
     .split(",")

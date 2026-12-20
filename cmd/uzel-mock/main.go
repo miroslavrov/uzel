@@ -34,7 +34,20 @@ func main() {
 		}
 		raw, _ := json.Marshal(in.Messages)
 		promptTokens := utf8.RuneCount(raw)/4 + 1
-		answer := fmt.Sprintf("Ответ учебной модели «%s» (%s). Сообщений в запросе: %d.", *name, in.Model, len(in.Messages))
+		last := ""
+		if n := len(in.Messages); n > 0 {
+			last = text(in.Messages[n-1].Content)
+		}
+		answer := fmt.Sprintf("Ответ учебной модели «%s» (%s). Сообщений в запросе: %d. Последнее: %s", *name, in.Model, len(in.Messages), clip(last, 300))
+		if len(in.Messages) > 0 && strings.HasPrefix(text(in.Messages[0].Content), detectorPrefix) {
+			// Запрос детектора: настоящая модель оценивает смысл текста,
+			// учебная ищет характерные пометки.
+			answer = fmt.Sprintf(`{"internal": %t}`, looksInternal(last))
+		} else {
+			// Учебная модель показывает, что именно она получила: так видно,
+			// что до внешней модели доходят метки, а не исходные значения.
+			log.Printf("%s получила: %s", *name, clip(last, 300))
+		}
 		words := strings.Fields(answer)
 		usage := map[string]int{"prompt_tokens": promptTokens, "completion_tokens": len(words), "total_tokens": promptTokens + len(words)}
 		id := fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
@@ -72,6 +85,47 @@ func main() {
 	})
 	log.Printf("учебная модель %s слушает %s", *name, *listen)
 	log.Fatal(http.ListenAndServe(*listen, nil))
+}
+
+const detectorPrefix = "Ты — классификатор текста"
+
+var internalMarks = []string{"конфиденциально", "коммерческая тайна", "коммерческую тайну", "для служебного пользования", "не для распространения", "внутренний документ"}
+
+func looksInternal(s string) bool {
+	s = strings.ToLower(s)
+	for _, m := range internalMarks {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// text собирает текст сообщения из строки или списка частей.
+func text(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []any:
+		var parts []string
+		for _, e := range x {
+			if m, ok := e.(map[string]any); ok {
+				if t, _ := m["text"].(string); t != "" {
+					parts = append(parts, t)
+				}
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+	return ""
+}
+
+func clip(s string, max int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return string(r)
 }
 
 func envOr(name, def string) string {
