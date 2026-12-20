@@ -18,9 +18,10 @@ type Memory struct {
 	budgets  []Budget
 	accounts *memAccounts
 	// Оповещения и ведение фоновых работ (analytics_memory.go).
-	rules  []AlertRule
-	alerts []AlertEvent
-	leads  map[string]bool
+	rules   []AlertRule
+	alerts  []AlertEvent
+	leads   map[string]bool
+	cabinet *memCabinet
 }
 
 // NewMemory создаёт пустое хранилище в памяти.

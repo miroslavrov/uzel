@@ -73,6 +73,13 @@ type Gateway struct {
 	checks    []Check
 	draining  atomic.Bool
 	logins    loginGuard
+
+	// Cache — память ответов моделей, Bus — рассылка уведомлений между
+	// экземплярами (Redis). Без них кэш выключен, а уведомления доходят
+	// до открытой панели с опозданием. См. cabinet*.go и notify.go.
+	Cache ReplyCache
+	Bus   Bus
+	cab   cabinetState
 }
 
 // New создаёт шлюз с настройками по умолчанию.
@@ -146,6 +153,7 @@ func (g *Gateway) Handler() http.Handler {
 		mux.HandleFunc(route, g.allow(h.perm, h.fn))
 	}
 	g.analyticsRoutes(mux)
+	g.cabinetRoutes(mux)
 	mux.HandleFunc("POST /admin/api/auth/login", g.authLogin)
 	mux.HandleFunc("POST /admin/api/auth/refresh", g.authRefresh)
 	mux.HandleFunc("POST /admin/api/auth/logout", g.authLogout)
@@ -265,6 +273,7 @@ func (g *Gateway) logRequest(r store.Request) {
 	}
 	g.Metrics.Requests.WithLabelValues(r.API, decision, zone, strconv.Itoa(r.Status/100)+"xx").Inc()
 	g.Metrics.Duration.WithLabelValues(zone).Observe(float64(r.DurationMS) / 1000)
+	g.noticeRequest(r)
 	if g.Journal != nil {
 		g.Journal.Add(r)
 		return

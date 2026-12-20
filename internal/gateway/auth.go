@@ -129,6 +129,9 @@ func (g *Gateway) allow(perm string, next http.HandlerFunc) http.HandlerFunc {
 			forbidden(w)
 			return
 		}
+		if g.gate(w, r, u) {
+			return
+		}
 		r = r.WithContext(context.WithValue(r.Context(), userKey{}, u))
 		if read {
 			next(w, r)
@@ -175,6 +178,7 @@ func (g *Gateway) startSession(w http.ResponseWriter, r *http.Request, u store.U
 		g.storageError(w, err)
 		return
 	}
+	g.sessionMeta(r, s.ID)
 	access, err := g.Auth.Issue(auth.Claims{UserID: u.ID, Session: s.ID, Login: u.Login, Role: u.Role})
 	if err != nil {
 		writeError(w, 500, "internal_error", "не удалось выпустить токен")
@@ -201,6 +205,7 @@ func (g *Gateway) authLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Login    string `json:"login"`
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
 		writeError(w, 400, "invalid_json", "некорректное тело запроса")
@@ -236,6 +241,9 @@ func (g *Gateway) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "invalid_credentials", "неверный логин или пароль")
 		return
 	}
+	if !g.secondFactor(w, r, u, in.Code) {
+		return
+	}
 	g.logins.reset(login)
 	g.Metrics.Logins.WithLabelValues("ok").Inc()
 	g.startSession(w, r, u)
@@ -264,6 +272,7 @@ func (g *Gateway) authRefresh(w http.ResponseWriter, r *http.Request) {
 		g.storageError(w, err)
 		return
 	}
+	r = g.keepSession(r, s)
 	if err := g.Store.DeleteSession(r.Context(), s.ID); err != nil {
 		g.storageError(w, err)
 		return
@@ -310,8 +319,20 @@ func (g *Gateway) mePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", err.Error())
 		return
 	}
+	if msg := passwordRule(u.Login, in.New); msg != "" {
+		writeError(w, 400, "invalid_request", msg)
+		return
+	}
+	if in.New == in.Current {
+		writeError(w, 400, "invalid_request", "новый пароль должен отличаться от текущего")
+		return
+	}
 	u.PasswordHash = hash
 	if err := g.Store.UpdateUser(r.Context(), u); err != nil {
+		g.storageError(w, err)
+		return
+	}
+	if err := g.passwordSet(r.Context(), u.ID, false); err != nil {
 		g.storageError(w, err)
 		return
 	}
@@ -336,17 +357,17 @@ func (g *Gateway) adminListUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"users": out})
 }
 
-const roleHint = "роль: admin, security, lead или viewer"
+const roleHint = "роль: admin, security, lead, viewer или developer"
 
 // withTeam проверяет связь роли и команды: руководителю команда обязательна,
-// у остальных ролей её нет.
+// сотруднику — по желанию, у остальных ролей её нет.
 func withTeam(u *store.User) string {
 	u.Team = strings.TrimSpace(u.Team)
-	if u.Role != store.RoleLead {
+	if u.Role != store.RoleLead && u.Role != store.RoleDeveloper {
 		u.Team = ""
 		return ""
 	}
-	if u.Team == "" {
+	if u.Team == "" && u.Role == store.RoleLead {
 		return "руководителю команды нужно указать команду"
 	}
 	if len([]rune(u.Team)) > 64 {
@@ -386,11 +407,20 @@ func (g *Gateway) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", msg)
 		return
 	}
+	if msg := passwordRule(login, in.Password); msg != "" {
+		writeError(w, 400, "invalid_request", msg)
+		return
+	}
 	if err := g.Store.CreateUser(r.Context(), u); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, 409, "conflict", "пользователь с таким логином уже есть")
 			return
 		}
+		g.storageError(w, err)
+		return
+	}
+	// Пароль задал администратор: при первом входе пользователь его сменит.
+	if err := g.passwordSet(r.Context(), u.ID, true); err != nil {
 		g.storageError(w, err)
 		return
 	}
@@ -462,6 +492,10 @@ func (g *Gateway) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_request", err.Error())
 			return
 		}
+		if msg := passwordRule(u.Login, *in.Password); msg != "" {
+			writeError(w, 400, "invalid_request", msg)
+			return
+		}
 		u.PasswordHash, closeSessions = hash, true
 	}
 	if wasAdmin && (u.Role != store.RoleAdmin || u.Disabled) {
@@ -478,6 +512,15 @@ func (g *Gateway) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if err := g.Store.UpdateUser(r.Context(), u); err != nil {
 		g.storageError(w, err)
 		return
+	}
+	if in.Password != nil && u.ID != actor(r).ID {
+		if err := g.passwordSet(r.Context(), u.ID, true); err != nil {
+			g.storageError(w, err)
+			return
+		}
+	}
+	if u.Disabled || u.Role != store.RoleDeveloper {
+		g.revokeUserKeys(r.Context(), u.ID)
 	}
 	if closeSessions {
 		if err := g.Store.DeleteUserSessions(r.Context(), u.ID, ""); err != nil {
@@ -503,6 +546,7 @@ func (g *Gateway) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "conflict", "нельзя оставить панель без действующего администратора")
 		return
 	}
+	g.revokeUserKeys(r.Context(), id)
 	if err := g.Store.DeleteUser(r.Context(), id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, 404, "not_found", "пользователь не найден")

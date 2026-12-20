@@ -113,7 +113,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 	rec.Reason, rec.Findings, rec.PolicyVersion = res.Reason, res.Findings, res.PolicyVersion
 
 	// Маскирование нужно, только если запрос действительно уходит наружу.
-	action := res.Action
+	action := g.guardTools(body, res.Action, &rec)
 	var masker *mask.Masker
 	if action == policy.Mask {
 		if requested.Zone == models.ZoneLocal {
@@ -157,12 +157,14 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 
 	w.Header().Set("X-Uzel-Decision", rec.Decision)
 	out := &reply{w: w, api: api, model: rec.ModelRequested, masker: masker}
-	if !g.send(out, r, candidates, body, &rec) {
+	hit, finish := g.around(out, r, key, target, body, &rec)
+	if !hit && !g.send(out, r, candidates, body, &rec) {
 		// Ни одна модель цепочки не приняла запрос: предохранители разомкнуты.
 		w.Header().Set("Retry-After", strconv.Itoa(g.res().BreakerOpenS))
 		apiError(w, api, 503, "upstream_unavailable", "модель временно недоступна, повторите запрос позже")
 		rec.Status, rec.Error = 503, "circuit_open"
 	}
+	finish()
 	rec.DurationMS = int(time.Since(started).Milliseconds())
 	g.addSpend(key, rec.Cost)
 	g.logRequest(rec)
@@ -334,6 +336,7 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 	res := result{status: resp.StatusCode, answered: true, failed: failed}
 
 	w.Header().Set("X-Uzel-Model", m.ID)
+	out.external = m.Zone == models.ZoneExternal
 	if v := resp.Header.Get("Retry-After"); v != "" {
 		w.Header().Set("Retry-After", v)
 	}

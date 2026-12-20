@@ -103,6 +103,7 @@ func run(path string, log *slog.Logger) error {
 		defer rd.Close()
 		rd.OnError = gw.Metrics.RedisErrors.Inc
 		gw.Limiter, gw.Spend = rd, rd
+		gw.Cache, gw.Bus = rd, rd
 		// Без Redis шлюз работает, но предел запросов считается отдельно в каждом экземпляре.
 		gw.AddCheck(gateway.Check{Name: "redis", Ping: rd.Ping})
 	} else {
@@ -167,6 +168,7 @@ func run(path string, log *slog.Logger) error {
 	go gw.Analytics.Run(ctx)
 	go gw.SyncPolicy(ctx, 2*time.Second)
 	go gw.SyncSettings(ctx, 2*time.Second)
+	go gw.CabinetJobs(ctx, 30*time.Second)
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	stopped := make(chan struct{})

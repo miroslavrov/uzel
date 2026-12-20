@@ -23,14 +23,28 @@ type reply struct {
 	streams map[string]*mask.Stream
 	events  *anthropic.Stream
 	ended   bool
+
+	// guard — проверка ответа (cabinet_guard.go); действует только для внешней модели.
+	guard    *replyGuard
+	external bool
 }
 
-func (o *reply) passthrough() bool { return o.api == apiOpenAI && o.masker == nil }
+func (o *reply) guarded() bool { return o.guard != nil && o.external }
+
+func (o *reply) passthrough() bool { return o.api == apiOpenAI && o.masker == nil && !o.guarded() }
 
 // whole отдаёт ответ, полученный целиком.
 func (o *reply) whole(status int, contentType string, data []byte) {
 	w := o.w
 	var parsed map[string]any
+	if o.guarded() && status < 400 && (json.Unmarshal(data, &parsed) != nil || !o.guard.whole(parsed)) {
+		// Ответ не прошёл проверку или не разобран: клиенту он не отдаётся.
+		if parsed == nil {
+			o.guard.fail()
+		}
+		apiError(w, o.api, 502, "response_blocked", "ответ модели остановлен проверкой ответа: "+o.guard.reason())
+		return
+	}
 	if o.passthrough() || json.Unmarshal(data, &parsed) != nil {
 		if o.api == apiAnthropic {
 			writeJSON(w, status, anthropic.Error(status, "модель вернула ответ, который не удалось разобрать"))
@@ -79,10 +93,26 @@ func (o *reply) line(line []byte) error {
 	if json.Unmarshal(data, &chunk) != nil {
 		return nil
 	}
+	if o.guarded() {
+		if o.guard.chunk(chunk); o.guard.cut {
+			return o.cutStream()
+		}
+	}
 	if o.masker != nil {
 		o.restore(chunk)
 	}
 	return o.emit(chunk)
+}
+
+// cutStream обрывает потоковый ответ: клиент получает пояснение и корректное
+// окончание потока, придержанный непроверенный текст не отдаётся.
+func (o *reply) cutStream() error {
+	o.guard.streams = map[string]*guardStream{}
+	o.emit(map[string]any{"object": "chat.completion.chunk", "choices": []any{
+		map[string]any{"index": float64(0), "delta": map[string]any{"content": cutNotice}, "finish_reason": "content_filter"},
+	}})
+	o.end()
+	return errReplyCut
 }
 
 // end завершает поток: отдаёт придержанный текст и закрывающие записи.
@@ -91,6 +121,23 @@ func (o *reply) end() error {
 		return nil
 	}
 	o.ended = true
+	if o.guarded() {
+		tail := o.guard.drain()
+		if o.guard.cut {
+			o.guard.streams = map[string]*guardStream{}
+			tail = map[string]any{"object": "chat.completion.chunk", "choices": []any{
+				map[string]any{"index": float64(0), "delta": map[string]any{"content": cutNotice}, "finish_reason": "content_filter"},
+			}}
+		}
+		if tail != nil {
+			if o.masker != nil {
+				o.restore(tail)
+			}
+			if err := o.emit(tail); err != nil {
+				return err
+			}
+		}
+	}
 	if tail := o.drain(); tail != nil {
 		if err := o.emit(tail); err != nil {
 			return err
