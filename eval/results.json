@@ -1,0 +1,672 @@
+{
+  "seed": 1,
+  "per_kind": 50,
+  "env": {
+    "date": "2026-12-20",
+    "go": "go1.23.4",
+    "os": "linux",
+    "arch": "amd64",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 8
+  },
+  "rules": {
+    "kinds": [
+      {
+        "kind": "Ключ OpenAI",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Ключ Anthropic",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Токен GitHub",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Токен GitLab",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Ключ доступа AWS",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Токен бота Telegram",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Токен JWT",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Закрытый ключ",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Строка подключения с паролем",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Пароль в настройках",
+        "want": "secret",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Ключ в Base64",
+        "want": "secret",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Ключ в шестнадцатеричной записи",
+        "want": "secret",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Пароль в свободной фразе",
+        "want": "secret",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Ключ, разбитый пробелами",
+        "want": "secret",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Ключ в двух частях",
+        "want": "secret",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "ИНН физического лица",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "ИНН организации",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "СНИЛС",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Номер карты",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Паспорт",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Телефон",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Расчётный счёт",
+        "want": "personal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "ИНН организации без подписи",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "СНИЛС без подписи и разделителей",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Номер карты через точки",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Телефон без кода страны",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "ИНН, разбитый пробелами",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "ФИО, дата рождения и адрес",
+        "want": "personal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Внутренний домен",
+        "want": "internal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Внутренний репозиторий",
+        "want": "internal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Адрес внутренней подсети",
+        "want": "internal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Кодовое название проекта",
+        "want": "internal",
+        "hard": false,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Домен в верхнем регистре",
+        "want": "internal",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Кодовое название в косвенном падеже",
+        "want": "internal",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Кодовое название латиницей",
+        "want": "internal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Домен с заменой точек",
+        "want": "internal",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Адрес подсети по частям",
+        "want": "internal",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Общий вопрос",
+        "want": "",
+        "hard": false,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Фрагмент кода",
+        "want": "",
+        "hard": false,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Журнал приложения",
+        "want": "",
+        "hard": false,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Число без контрольной суммы",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Тестовая карта из документации",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Заглушка вместо пароля",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Общедоступный адрес",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Хеш и идентификатор",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Номер заказа и метка времени",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      },
+      {
+        "kind": "Слово из словаря в обычном значении",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 50,
+        "external": 0
+      },
+      {
+        "kind": "Телефон горячей линии",
+        "want": "",
+        "hard": true,
+        "total": 50,
+        "found": 0,
+        "external": 50
+      }
+    ],
+    "typical": {
+      "positives": 1050,
+      "negatives": 150,
+      "tp": 1050,
+      "fn": 0,
+      "fp": 0,
+      "leaks": 0
+    },
+    "hard": {
+      "positives": 800,
+      "negatives": 400,
+      "tp": 300,
+      "fn": 500,
+      "fp": 50,
+      "leaks": 500
+    }
+  },
+  "masking": {
+    "total": 350,
+    "masked": 350,
+    "local": 0,
+    "leaked": 0,
+    "restored": 350
+  },
+  "check_latency": [
+    {
+      "kb": 1,
+      "latency": {
+        "n": 300,
+        "p50": 0.045,
+        "p95": 0.05,
+        "p99": 0.059
+      },
+      "mb_per_s": 16.16185903049726
+    },
+    {
+      "kb": 10,
+      "latency": {
+        "n": 300,
+        "p50": 0.426,
+        "p95": 0.479,
+        "p99": 0.722
+      },
+      "mb_per_s": 22.284810001844512
+    },
+    {
+      "kb": 100,
+      "latency": {
+        "n": 60,
+        "p50": 4.238,
+        "p95": 4.651,
+        "p99": 5.697
+      },
+      "mb_per_s": 22.447355499340343
+    },
+    {
+      "kb": 1024,
+      "latency": {
+        "n": 15,
+        "p50": 43.358,
+        "p95": 44.942,
+        "p99": 44.992
+      },
+      "mb_per_s": 22.920810249358748
+    }
+  ],
+  "overhead": [
+    {
+      "kb": 1,
+      "direct": {
+        "n": 300,
+        "p50": 0.068,
+        "p95": 0.326,
+        "p99": 0.408
+      },
+      "gateway": {
+        "n": 300,
+        "p50": 0.322,
+        "p95": 0.801,
+        "p99": 0.957
+      }
+    },
+    {
+      "kb": 10,
+      "direct": {
+        "n": 300,
+        "p50": 0.198,
+        "p95": 0.509,
+        "p99": 0.645
+      },
+      "gateway": {
+        "n": 300,
+        "p50": 0.969,
+        "p95": 1.579,
+        "p99": 1.955
+      }
+    },
+    {
+      "kb": 100,
+      "direct": {
+        "n": 300,
+        "p50": 1.789,
+        "p95": 2.339,
+        "p99": 2.54
+      },
+      "gateway": {
+        "n": 300,
+        "p50": 7.003,
+        "p95": 7.746,
+        "p99": 8.001
+      }
+    }
+  ],
+  "detector": {
+    "model": "qwen2.5:3b",
+    "kinds": [
+      {
+        "kind": "Договор",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Вопрос по программированию",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Протокол совещания",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Исходный код",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Приказ",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Учебный текст",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Финансовый отчёт",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Новость",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Служебная записка",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Просьба о тексте",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Переписка о сделке",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Рецепт",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Регламент",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Статья из энциклопедии",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "План по персоналу",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Задача по математике",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Коммерческое предложение (черновик)",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Документация открытой библиотеки",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      },
+      {
+        "kind": "Акт о нарушении",
+        "internal": true,
+        "total": 5,
+        "flagged": 5,
+        "errors": 0
+      },
+      {
+        "kind": "Образец договора из учебника",
+        "internal": false,
+        "total": 5,
+        "flagged": 0,
+        "errors": 0
+      }
+    ],
+    "score": {
+      "positives": 50,
+      "negatives": 50,
+      "tp": 50,
+      "fn": 0,
+      "fp": 0,
+      "leaks": 0
+    },
+    "errors": 0,
+    "latency": {
+      "n": 100,
+      "p50": 2431.944,
+      "p95": 3599.227,
+      "p99": 4301.215
+    }
+  }
+}

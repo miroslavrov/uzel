@@ -3,16 +3,63 @@ package rules
 import (
 	"encoding/base64"
 	"encoding/hex"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-var (
-	base64Re = regexp.MustCompile(`[A-Za-z0-9+/_-]{24,}={0,2}`)
-	hexRe    = regexp.MustCompile(`\b(?:[0-9a-fA-F]{2}){16,}\b`)
-)
+func isBase64(b byte) bool {
+	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '+' || b == '/' || b == '_' || b == '-'
+}
+
+func isHex(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
+}
+
+// base64Spans находит последовательности не короче 24 символов алфавита Base64
+// вместе с завершающими знаками «=».
+func base64Spans(text string) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(text); i++ {
+		if !isBase64(text[i]) {
+			continue
+		}
+		j := i
+		for j < len(text) && isBase64(text[j]) {
+			j++
+		}
+		if j-i >= 24 {
+			end := j
+			for end < len(text) && end < j+2 && text[end] == '=' {
+				end++
+			}
+			out = append(out, [2]int{i, end})
+		}
+		i = j
+	}
+	return out
+}
+
+// hexSpans находит отдельно стоящие шестнадцатеричные последовательности
+// чётной длины не короче 32 символов.
+func hexSpans(text string) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(text); i++ {
+		if !isWord(text[i]) {
+			continue
+		}
+		j, hex := i, true
+		for j < len(text) && isWord(text[j]) {
+			hex = hex && isHex(text[j])
+			j++
+		}
+		if hex && j-i >= 32 && (j-i)%2 == 0 {
+			out = append(out, [2]int{i, j})
+		}
+		i = j
+	}
+	return out
+}
 
 // scanDecoded декодирует фрагменты в Base64 и шестнадцатеричной записи и
 // проверяет результат теми же правилами. Вложенное кодирование не раскрывается.
@@ -26,7 +73,7 @@ func (e *Engine) scanDecoded(text string) []Finding {
 			out = append(out, Finding{Class: f.Class, Rule: f.Rule, Start: start, End: end, Decoded: true})
 		}
 	}
-	for _, m := range base64Re.FindAllStringIndex(text, -1) {
+	for _, m := range base64Spans(text) {
 		s := strings.TrimRight(text[m[0]:m[1]], "=")
 		enc := base64.RawStdEncoding
 		if strings.ContainsAny(s, "-_") {
@@ -36,7 +83,7 @@ func (e *Engine) scanDecoded(text string) []Finding {
 			check(m[0], m[1], raw)
 		}
 	}
-	for _, m := range hexRe.FindAllStringIndex(text, -1) {
+	for _, m := range hexSpans(text) {
 		if raw, err := hex.DecodeString(text[m[0]:m[1]]); err == nil {
 			check(m[0], m[1], raw)
 		}
