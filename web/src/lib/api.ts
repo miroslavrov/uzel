@@ -83,6 +83,54 @@ export interface Model {
   disabled?: boolean;
 }
 
+export interface Provider {
+  id: string;
+  name: string;
+  zone: "local" | "external";
+  base_url: string;
+  api_key_env: string;
+  disabled: boolean;
+  // panel — ключ введён в панели, env — взят из переменной окружения шлюза,
+  // env_missing — переменная указана, но пуста, none — ключа нет.
+  key: "panel" | "env" | "env_missing" | "none";
+  // Только в запросе: новый ключ и признак удаления сохранённого.
+  api_key?: string;
+  clear_key?: boolean;
+}
+export interface CatalogModel {
+  id: string;
+  provider: string;
+  upstream_model?: string;
+  price_in: number;
+  price_out: number;
+  fallback?: string[];
+  disabled?: boolean;
+}
+export interface Catalog {
+  version: number;
+  providers: Provider[];
+  models: CatalogModel[];
+  mode: string;
+  secrets: boolean;
+  egress: boolean;
+}
+export interface Resilience {
+  retries: number;
+  backoff_ms: number;
+  breaker_failures: number;
+  breaker_open_s: number;
+  connect_timeout_ms: number;
+  header_timeout_s: number;
+  stream_idle_s: number;
+}
+export interface ProviderCheck {
+  ok: boolean;
+  status?: number;
+  latency_ms?: number;
+  error?: string;
+  note?: string;
+}
+
 export interface Totals {
   requests: number;
   tokens_in: number;
@@ -263,6 +311,11 @@ export const api = {
       egress: boolean;
       states?: Record<string, "closed" | "open" | "half_open">;
     }>("GET", "/models"),
+  catalog: () => call<Catalog>("GET", "/catalog"),
+  saveCatalog: (c: Pick<Catalog, "version" | "providers" | "models">) => call<Catalog>("PUT", "/catalog", c),
+  checkProvider: (id: string) => call<ProviderCheck>("POST", `/providers/${encodeURIComponent(id)}/check`),
+  resilience: () => call<{ version: number; settings: Resilience }>("GET", "/resilience"),
+  saveResilience: (version: number, settings: Resilience) => call<{ version: number; settings: Resilience }>("PUT", "/resilience", { version, settings }),
   budgets: () => call<{ budgets: Budget[] }>("GET", "/budgets").then((r) => r.budgets),
   createBudget: (b: { scope: Scope; subject: string; period: string; limit: number }) => call<Budget>("POST", "/budgets", b),
   deleteBudget: (id: string) => call<void>("DELETE", `/budgets/${id}`),
