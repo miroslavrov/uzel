@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/Shell";
-import { Loading } from "./components/ui";
+import { Spinner as Loading } from "./components/kit";
 import { auth, type Session } from "./lib/api";
 import { SessionProvider } from "./lib/session";
 import { Budgets } from "./pages/Budgets";
@@ -10,6 +10,7 @@ import { Keys } from "./pages/Keys";
 import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
+import { Playground } from "./pages/Playground";
 import { PolicyPage } from "./pages/Policy";
 import { Audit, Users } from "./pages/Users";
 
@@ -50,6 +51,7 @@ export function App() {
           <Route path="/budgets" element={<Budgets />} />
           <Route path="/policy" element={<PolicyPage />} />
           <Route path="/models" element={<Models />} />
+          {s.session.permissions.includes("check.run") && <Route path="/playground" element={<Playground />} />}
           {s.session.permissions.includes("users.manage") && <Route path="/users" element={<Users />} />}
           {s.session.permissions.includes("audit.read") && <Route path="/audit" element={<Audit />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

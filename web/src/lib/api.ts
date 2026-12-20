@@ -181,6 +181,7 @@ export class ApiError extends Error {
 
 export type Role = "admin" | "security" | "lead" | "viewer";
 export type Permission =
+  | "check.run"
   | "overview.read"
   | "journal.read"
   | "keys.read"
@@ -306,7 +307,28 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+// Ответ проверки текста: что шлюз сделал бы с таким запросом. Границы — в единицах строки JavaScript.
+export interface CheckFinding {
+  class: DataClass;
+  rule: string;
+  start: number;
+  end: number;
+  decoded?: boolean;
+  outside?: boolean;
+}
+export interface CheckResult {
+  decision: Decision;
+  policy_decision: Decision;
+  reason: string;
+  findings: CheckFinding[];
+  policy_version: number;
+  masked?: string;
+  note?: string;
+  local_model?: string;
+}
+
 export const api = {
+  check: (text: string) => call<CheckResult>("POST", "/check", { text }),
   changePassword: (current: string, next: string) => call<void>("PUT", "/me/password", { current, new: next }),
   users: () => call<{ users: User[] }>("GET", "/users").then((r) => r.users),
   createUser: (u: { login: string; name: string; role: string; team: string; password: string }) => call<{ user: User }>("POST", "/users", u),

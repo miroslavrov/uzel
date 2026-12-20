@@ -1,0 +1,20 @@
+/* Движение всплывающих поверхностей библиотеки kit. Состояние приходит от Radix через data-state. */
+@keyframes kit-pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@keyframes kit-pop-out { to { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@keyframes kit-shimmer { to { background-position: -200% 0; } }
+@keyframes kit-flow { to { stroke-dashoffset: -24; } }
+
+.kit-pop { transform-origin: var(--radix-popper-transform-origin, center); animation: kit-pop-in 140ms var(--ease-out); }
+.kit-pop[data-state="closed"] { animation: kit-pop-out 100ms ease-in forwards; }
+.kit-pop[data-side="top"] { --kit-shift: 4px; }
+
+.kit-skeleton {
+  background: linear-gradient(90deg, var(--accent) 25%, var(--tint) 40%, var(--accent) 60%);
+  background-size: 200% 100%;
+  animation: kit-shimmer 1.4s linear infinite;
+}
+.kit-flow { stroke-dasharray: 4 8; animation: kit-flow 1.2s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kit-pop, .kit-pop[data-state="closed"], .kit-skeleton, .kit-flow { animation: none; }
+}

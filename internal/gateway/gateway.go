@@ -138,6 +138,7 @@ func (g *Gateway) Handler() http.Handler {
 		"GET /admin/api/events":                {PermAudit, g.adminListEvents},
 		"GET /admin/api/me":                    {"", g.adminMe},
 		"PUT /admin/api/me/password":           {"", g.mePassword},
+		"POST /admin/api/check":                {PermCheck, g.adminCheck},
 	} {
 		mux.HandleFunc(route, g.allow(h.perm, h.fn))
 	}

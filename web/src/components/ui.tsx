@@ -1,9 +1,11 @@
 import * as RD from "@radix-ui/react-dialog";
 import { Check, Copy, Loader2, X } from "lucide-react";
-import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Children, forwardRef, isValidElement, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from "react";
 import type { Decision } from "../lib/api";
 import { decisionShort } from "../lib/labels";
 import { cn } from "../lib/utils";
+import { Select as KitSelect } from "./kit/select";
+import "./kit/kit.css";
 
 type ButtonVariant = "default" | "ghost" | "outline" | "danger" | "danger-outline";
 
@@ -47,14 +49,20 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 ));
 Input.displayName = "Input";
 
-export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select className={cn(fieldClass, "appearance-none bg-[length:16px] bg-[right_6px_center] bg-no-repeat pr-7", className)} style={{ backgroundImage: chevron }} {...props}>
-      {children}
-    </select>
-  );
+// Select сохраняет прежний вид вызова (<option> внутри, onChange с e.target.value),
+// но рисует библиотечный список из kit, а не системный элемент браузера.
+// В новом коде используйте Select из components/kit.
+export function Select({ className, children, value, onChange, disabled, ...props }: Pick<SelectHTMLAttributes<HTMLSelectElement>, "className" | "children" | "disabled" | "aria-label" | "required"> & { value?: string; onChange?: (e: { target: { value: string } }) => void }) {
+  const options: { value: string; label: ReactNode; disabled?: boolean }[] = [];
+  const collect = (nodes: ReactNode) =>
+    Children.forEach(nodes, (c) => {
+      if (!isValidElement<{ value?: string; children?: ReactNode; disabled?: boolean }>(c)) return;
+      if (c.type === "option") options.push({ value: String(c.props.value ?? c.props.children ?? ""), label: c.props.children, disabled: c.props.disabled });
+      else collect(c.props.children);
+    });
+  collect(children);
+  return <KitSelect className={className} value={value ?? ""} onChange={(v) => onChange?.({ target: { value: v } })} options={options} disabled={disabled} aria-label={props["aria-label"]} />;
 }
-const chevron = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23919191' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`;
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
