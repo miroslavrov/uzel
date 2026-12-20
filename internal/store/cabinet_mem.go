@@ -394,3 +394,40 @@ func (m *Memory) CacheStats(_ context.Context, from time.Time) ([]CacheDay, erro
 	})
 	return out, nil
 }
+
+// dropUser убирает всё, что принадлежало удалённому пользователю, так же,
+// как это делают внешние ключи в PostgreSQL. Ключи остаются, но без владельца.
+func (c *memCabinet) dropUser(id string) {
+	delete(c.profiles, id)
+	for k, v := range c.invites {
+		if v.UserID == id {
+			delete(c.invites, k)
+		}
+	}
+	for k, v := range c.keyUser {
+		if v == id {
+			delete(c.keyUser, k)
+		}
+	}
+	gone := map[string]bool{}
+	for k, v := range c.claims {
+		if v.UserID == id {
+			gone[k] = true
+			delete(c.claims, k)
+		}
+	}
+	steps := c.steps[:0]
+	for _, s := range c.steps {
+		if !gone[s.ClaimID] {
+			steps = append(steps, s)
+		}
+	}
+	c.steps = steps
+	notices := c.notices[:0]
+	for _, n := range c.notices {
+		if n.UserID != id {
+			notices = append(notices, n)
+		}
+	}
+	c.notices = notices
+}

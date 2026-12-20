@@ -45,7 +45,7 @@ func (o *reply) whole(status int, contentType string, data []byte) {
 		apiError(w, o.api, 502, "response_blocked", "ответ модели остановлен проверкой ответа: "+o.guard.reason())
 		return
 	}
-	if o.passthrough() || json.Unmarshal(data, &parsed) != nil {
+	if o.passthrough() || (parsed == nil && json.Unmarshal(data, &parsed) != nil) {
 		if o.api == apiAnthropic {
 			writeJSON(w, status, anthropic.Error(status, "модель вернула ответ, который не удалось разобрать"))
 			return
