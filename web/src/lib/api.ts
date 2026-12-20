@@ -223,6 +223,7 @@ export interface AdminEvent {
 // cookie, недоступной сценариям; по нему страница получает новый токен доступа.
 let access = "";
 let onUnauthorized: () => void = () => {};
+let onForbidden: () => void = () => {};
 let refreshing: Promise<Session | null> | null = null;
 
 async function raw(method: string, path: string, body?: unknown) {
@@ -277,6 +278,16 @@ export const auth = {
   onUnauthorized: (fn: () => void) => {
     onUnauthorized = fn;
   },
+  // Отказ по правам означает, что роль изменили во время сеанса.
+  onForbidden: (fn: () => void) => {
+    onForbidden = fn;
+  },
+  me: async (): Promise<Session | null> => {
+    const resp = await raw("GET", "/me");
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return { user: data.user, permissions: data.permissions ?? [], mode: data.mode };
+  },
 };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -289,6 +300,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       access = "";
       onUnauthorized();
     }
+    if (resp.status === 403) onForbidden();
     throw new ApiError(resp.status, data?.error?.message ?? `Ошибка ${resp.status}`);
   }
   return data as T;

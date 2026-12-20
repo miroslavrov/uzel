@@ -20,6 +20,8 @@ export function App() {
 
   useEffect(() => {
     auth.onUnauthorized(() => setS({ state: "out" }));
+    // Роль изменили во время сеанса: панель перечитывает права и перестаёт показывать лишнее.
+    auth.onForbidden(() => auth.me().then((session) => session && setS({ state: "in", session })));
     // Сеанс восстанавливается по cookie обновления: токен доступа после перезагрузки страницы не сохраняется.
     auth.refresh().then((session) => setS(session ? { state: "in", session } : { state: "out" }));
   }, []);
