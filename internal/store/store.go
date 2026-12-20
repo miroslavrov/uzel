@@ -75,6 +75,14 @@ type Request struct {
 	DurationMS     int              `json:"duration_ms"`
 	Stream         bool             `json:"stream"`
 	Fallback       bool             `json:"fallback"`
+	// Поля аналитики (analytics.go): сеанс и метки из заголовков клиента,
+	// поставщик модели и составляющие задержки.
+	Session     string            `json:"session,omitempty"`
+	Tags        map[string]string `json:"tags,omitempty"`
+	Provider    string            `json:"provider,omitempty"`
+	TTFBMS      int               `json:"ttfb_ms,omitempty"`
+	UpstreamMS  int               `json:"upstream_ms,omitempty"`
+	BreakerOpen bool              `json:"breaker_open,omitempty"`
 }
 
 // RequestFilter — отбор записей журнала.
@@ -206,6 +214,8 @@ type Store interface {
 
 	// Ping проверяет, что хранилище отвечает.
 	Accounts
+	// Analytics — журнал по курсору, агрегаты, сеансы и оповещения (analytics.go).
+	Analytics
 
 	Ping(ctx context.Context) error
 	Close()

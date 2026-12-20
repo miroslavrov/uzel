@@ -1,0 +1,38 @@
+/* Графики, всплывающие поверхности и календарь разделов аналитики. */
+
+@keyframes chart-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cell-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes pulse-dot { 50% { opacity: 0.35; } }
+
+/* Карточки появляются по очереди: задержку задаёт --i. */
+.chart-rise { animation: chart-rise 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
+.cell-in { animation: cell-in 300ms var(--ease-out) both; }
+.bar-grow { animation: bar-grow 600ms var(--ease-out) both; transform-origin: left; }
+.pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--accent) 25%, var(--tint) 37%, var(--accent) 63%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.lift { transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease; }
+.lift:hover { box-shadow: var(--shadow-l3); transform: translateY(-1px); }
+
+/* Recharts: подписи осей и сетка в цветах темы. */
+.recharts-cartesian-axis-tick-value { fill: var(--muted-foreground); font-size: 11px; }
+.recharts-cartesian-grid line { stroke: var(--border); }
+.recharts-surface { overflow: visible; outline: none; }
+.recharts-wrapper, .recharts-wrapper * { outline: none; }
+.recharts-tooltip-cursor { stroke: var(--muted-foreground); stroke-opacity: 0.35; }
+.recharts-rectangle.recharts-tooltip-cursor { fill: var(--accent); stroke: none; }
+.recharts-active-dot circle { stroke: var(--card); stroke-width: 2px; }
+.recharts-sector { transition: opacity 160ms ease; outline: none; }
+.chart-clickable .recharts-surface { cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-rise, .cell-in, .bar-grow, .skeleton, .pulse-dot { animation: none; }
+  .lift:hover { transform: none; }
+}

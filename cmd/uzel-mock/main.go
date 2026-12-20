@@ -4,9 +4,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -19,7 +21,16 @@ func main() {
 	listen := flag.String("listen", ":9000", "адрес")
 	name := flag.String("name", envOr("MOCK_NAME", "mock"), "имя экземпляра")
 	delay := flag.Duration("delay", 30*time.Millisecond, "пауза между словами потокового ответа")
+	demoDB := flag.String("demo-db", "", "адрес PostgreSQL: вместо запуска модели наполнить журнал демонстрационными данными")
+	demoDays := flag.Int("demo-days", 60, "за сколько дней создать демонстрационные данные")
+	demoPerDay := flag.Int("demo-per-day", 1500, "сколько запросов в рабочий день в конце периода")
 	flag.Parse()
+	if *demoDB != "" {
+		if err := runDemo(context.Background(), *demoDB, *demoDays, *demoPerDay); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	http.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -83,6 +94,12 @@ func main() {
 			"choices": []any{map[string]any{"index": 0, "delta": map[string]string{}, "finish_reason": "stop"}}})
 		send(map[string]any{"id": id, "object": "chat.completion.chunk", "model": in.Model, "choices": []any{}, "usage": usage})
 		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	// Приём веб-хуков оповещений шлюза: в журнал попадают подпись и тело.
+	http.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		log.Printf("%s: оповещение, подпись %s, время %s: %s", *name, r.Header.Get("X-Uzel-Signature"), r.Header.Get("X-Uzel-Timestamp"), body)
+		w.WriteHeader(204)
 	})
 	log.Printf("учебная модель %s слушает %s", *name, *listen)
 	log.Fatal(http.ListenAndServe(*listen, nil))

@@ -55,6 +55,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 	defer g.Metrics.Active.Dec()
 	rec := store.Request{ID: store.NewID(), Time: started, KeyID: key.ID, KeyName: key.Name, Owner: key.Owner, Team: key.Team, Project: key.Project, API: api}
 	w.Header().Set("X-Uzel-Request-Id", rec.ID)
+	annotate(&rec, r)
 	// Отказ пишется в журнал так же, как и успешный запрос.
 	fail := func(status int, code, msg string) {
 		rec.Status, rec.Error = status, code
@@ -87,6 +88,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request, key store.Key, 
 	rec.Stream, _ = original["stream"].(bool)
 
 	requested, ok := g.Models.Get(rec.ModelRequested)
+	rec.Provider = requested.Provider
 	if !ok {
 		fail(404, "model_not_found", fmt.Sprintf("модель %q не подключена", rec.ModelRequested))
 		return
@@ -180,6 +182,7 @@ func (g *Gateway) send(out *reply, r *http.Request, chain []models.Model, body m
 	for _, m := range chain {
 		if g.Breakers.For(m.ID).State() == breaker.Open {
 			g.Metrics.Upstream.WithLabelValues(m.ID, "breaker_open").Inc()
+			rec.BreakerOpen = true
 			continue
 		}
 		candidates = append(candidates, m)
@@ -198,10 +201,14 @@ func (g *Gateway) send(out *reply, r *http.Request, chain []models.Model, body m
 			}
 			if !br.Allow() {
 				g.Metrics.Upstream.WithLabelValues(m.ID, "breaker_open").Inc()
+				rec.BreakerOpen = true
 				break
 			}
 			rec.ModelUsed, rec.Zone, rec.Fallback = m.ID, m.Zone, m.ID != chain[0].ID
+			rec.Provider = m.Provider
+			called := time.Now()
 			res := g.forward(out, r, m, body, rec.Stream, lastModel, lastModel && attempt == g.res().Retries)
+			timing(rec, called, res.first)
 			switch {
 			case r.Context().Err() != nil:
 				// Клиент ушёл: о состоянии модели это ничего не говорит.
@@ -263,6 +270,8 @@ type result struct {
 	answered bool
 	// failed: модель не работает (сбой соединения, ошибка 5xx, обрыв потока).
 	failed bool
+	// first — когда клиенту ушла первая часть потокового ответа.
+	first time.Time
 }
 
 // forward отправляет запрос модели и передаёт ответ клиенту.
@@ -371,6 +380,9 @@ func (g *Gateway) forward(out *reply, r *http.Request, m models.Model, body map[
 			if werr := out.line(line); werr != nil {
 				res.err = werr
 				return res
+			}
+			if res.first.IsZero() {
+				res.first = time.Now()
 			}
 			if flusher != nil && (len(line) <= 2 || err != nil) {
 				flusher.Flush()

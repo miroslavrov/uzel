@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, ChevronRight, FlaskConical, History, KeyRound, KeySquare, LogOut, Menu as MenuIcon, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Search, ShieldCheck, Sun, User as UserIcon, Users, Wallet } from "lucide-react";
+import { BarChart3, Bell, Boxes, LineChart, ChevronRight, FlaskConical, History, KeyRound, KeySquare, LogOut, Menu as MenuIcon, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Search, ShieldCheck, Sun, User as UserIcon, Users, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
@@ -9,7 +9,9 @@ import { Button, CommandPalette, Dialog, DialogFooter, ErrorNote, Field, Kbd, Me
 
 const nav = [
   { to: "/", label: "Обзор", icon: BarChart3, end: true },
+  { to: "/analytics", label: "Аналитика", icon: LineChart, perm: "analytics.read" },
   { to: "/journal", label: "Журнал", icon: ScrollText },
+  { to: "/alerts", label: "Оповещения", icon: Bell, perm: "alerts.read" },
   { to: "/keys", label: "Ключи", icon: KeyRound },
   { to: "/budgets", label: "Бюджеты", icon: Wallet },
   { to: "/policy", label: "Политика", icon: ShieldCheck },
@@ -22,7 +24,7 @@ const nav = [
 // Группы бокового меню. Раздел, не названный ни в одной группе, попадает в последнюю:
 // новый пункт достаточно дописать в nav.
 const groups: { label: string; paths: string[] }[] = [
-  { label: "Наблюдение", paths: ["/", "/journal"] },
+  { label: "Наблюдение", paths: ["/", "/analytics", "/journal", "/alerts"] },
   { label: "Доступ", paths: ["/keys", "/budgets", "/users"] },
   { label: "Защита данных", paths: ["/policy", "/playground", "/audit"] },
   { label: "Инфраструктура", paths: ["/models"] },

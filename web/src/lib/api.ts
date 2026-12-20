@@ -194,7 +194,10 @@ export type Permission =
   | "models.read"
   | "models.write"
   | "users.manage"
-  | "audit.read";
+  | "audit.read"
+  | "analytics.read"
+  | "alerts.read"
+  | "alerts.write";
 
 export interface User {
   id: string;
@@ -373,3 +376,13 @@ export const api = {
   createBudget: (b: { scope: Scope; subject: string; period: string; limit: number }) => call<Budget>("POST", "/budgets", b),
   deleteBudget: (id: string) => call<void>("DELETE", `/budgets/${id}`),
 };
+
+// Для разделов аналитики, журнала и оповещений (pages/analytics/api.ts).
+export const apiCall = call;
+// apiDownload получает файл выгрузки тем же способом, что и остальные запросы: с токеном доступа.
+export async function apiDownload(path: string) {
+  let resp = await raw("GET", path);
+  if (resp.status === 401 && (await auth.refresh())) resp = await raw("GET", path);
+  if (!resp.ok) throw new ApiError(resp.status, `Ошибка ${resp.status}`);
+  return resp;
+}

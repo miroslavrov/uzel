@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/miroslavrov/uzel/internal/analytics"
 	"os"
 	"strings"
 
@@ -37,6 +38,8 @@ type Config struct {
 	Resilience gateway.Resilience `yaml:"resilience"`
 	// Journal — очередь записи журнала.
 	Journal journal.Config `yaml:"journal"`
+	// Alerts — фоновая аналитика и оповещения.
+	Alerts analytics.Config `yaml:"alerts"`
 
 	DatabaseURL string `yaml:"-"`
 	// AdminLogin и AdminPassword — учётная запись первого администратора.

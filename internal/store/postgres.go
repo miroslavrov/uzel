@@ -168,8 +168,9 @@ func (p *Postgres) RevokeKey(ctx context.Context, id string) error {
 }
 
 const insertRequest = `insert into requests(id, time, key_id, key_name, api, model_requested, model_used, zone,
-	decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project)
-	values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+	decision, reason, findings, policy_version, status, error, tokens_in, tokens_out, cost, duration_ms, stream, fallback, owner, team, project,
+	session, tags, provider, ttfb_ms, upstream_ms, breaker_open)
+	values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25::jsonb,$26,$27,$28,$29)
 	on conflict (id) do nothing`
 
 func requestArgs(r Request) ([]any, error) {
@@ -181,7 +182,8 @@ func requestArgs(r Request) ([]any, error) {
 		}
 	}
 	return []any{r.ID, r.Time, r.KeyID, r.KeyName, r.API, r.ModelRequested, r.ModelUsed, r.Zone,
-		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback, r.Owner, r.Team, r.Project}, nil
+		r.Decision, r.Reason, string(findings), r.PolicyVersion, r.Status, r.Error, r.TokensIn, r.TokensOut, r.Cost, r.DurationMS, r.Stream, r.Fallback, r.Owner, r.Team, r.Project,
+		r.Session, tagsJSON(r.Tags), r.Provider, r.TTFBMS, r.UpstreamMS, r.BreakerOpen}, nil
 }
 
 func (p *Postgres) InsertRequest(ctx context.Context, r Request) error {

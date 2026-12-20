@@ -23,9 +23,13 @@ const (
 	PermModelsWrite  = "models.write"
 	PermUsers        = "users.manage"
 	PermAudit        = "audit.read"
+	// Аналитика и оповещения (analytics.go).
+	PermAnalytics   = "analytics.read"
+	PermAlertsRead  = "alerts.read"
+	PermAlertsWrite = "alerts.write"
 )
 
-var readAll = []string{PermOverview, PermJournal, PermKeysRead, PermBudgetsRead, PermPolicyRead, PermModelsRead}
+var readAll = []string{PermOverview, PermJournal, PermKeysRead, PermBudgetsRead, PermPolicyRead, PermModelsRead, PermAnalytics, PermAlertsRead}
 
 // rolePerms — матрица ролей и прав. Чего в ней нет, то запрещено.
 //
@@ -35,9 +39,9 @@ var readAll = []string{PermOverview, PermJournal, PermKeysRead, PermBudgetsRead,
 //   - руководитель команды: ключи и бюджеты ключей, только своей команды;
 //   - наблюдатель: только чтение.
 var rolePerms = map[string]map[string]bool{
-	store.RoleAdmin:    set(readAll, PermKeysIssue, PermKeysRevoke, PermBudgetsWrite, PermPolicyWrite, PermModelsWrite, PermUsers, PermAudit),
-	store.RoleSecurity: set(readAll, PermKeysRevoke, PermPolicyWrite, PermAudit),
-	store.RoleLead:     set(readAll, PermKeysIssue, PermKeysRevoke, PermBudgetsWrite),
+	store.RoleAdmin:    set(readAll, PermKeysIssue, PermKeysRevoke, PermBudgetsWrite, PermPolicyWrite, PermModelsWrite, PermUsers, PermAudit, PermAlertsWrite),
+	store.RoleSecurity: set(readAll, PermKeysRevoke, PermPolicyWrite, PermAudit, PermAlertsWrite),
+	store.RoleLead:     set(readAll, PermKeysIssue, PermKeysRevoke, PermBudgetsWrite, PermAlertsWrite),
 	store.RoleViewer:   set(readAll),
 }
 
