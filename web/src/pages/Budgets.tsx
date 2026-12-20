@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Card, Confirm, Dialog, Empty, ErrorNote, Field, Input, Loading, Meter, Page, Pill, Select } from "../components/ui";
 import { api, type Budget, type Key, type Scope } from "../lib/api";
 import { scopeLabel } from "../lib/labels";
-import { AdminOnly } from "../lib/session";
+import { Can, useSession } from "../lib/session";
 import { useData } from "../lib/useData";
 import { percent, rub } from "../lib/utils";
 
@@ -14,6 +14,7 @@ export function Budgets() {
   const keys = useData(api.keys, []);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Budget | null>(null);
+  const lead = useSession().user.role === "lead";
   const keyName = (id: string) => keys.data?.find((k) => k.id === id)?.name ?? id;
 
   return (
@@ -21,11 +22,11 @@ export function Budgets() {
       title="Бюджеты"
       description="Предел расходов на внешние модели за сутки или месяц. Когда бюджет исчерпан, шлюз отклоняет запросы к внешним моделям, а локальные остаются доступны."
       actions={
-        <AdminOnly>
+        <Can perm="budgets.write">
           <Button onClick={() => setCreating(true)}>
             <Plus /> Добавить бюджет
           </Button>
-        </AdminOnly>
+        </Can>
       }
     >
       <ErrorNote>{budgets.error}</ErrorNote>
@@ -38,9 +39,9 @@ export function Budgets() {
             title="Бюджеты не заданы"
             hint="Сейчас расходы ничем не ограничены. Добавьте предел для всей установки, команды, проекта, владельца или отдельного ключа."
             action={
-              <AdminOnly>
+              <Can perm="budgets.write">
                 <Button onClick={() => setCreating(true)}>Добавить бюджет</Button>
-              </AdminOnly>
+              </Can>
             }
           />
         </Card>
@@ -59,11 +60,11 @@ export function Budgets() {
                     </div>
                   </div>
                   {over ? <Pill tone="red">Исчерпан</Pill> : near ? <Pill tone="orange">Почти исчерпан</Pill> : null}
-                  <AdminOnly>
-                    <Button variant="ghost" size="icon" aria-label="Удалить бюджет" className="-mr-1.5 -mt-1.5 text-muted-foreground hover:text-destructive" onClick={() => setDeleting(b)}>
+                  <Can perm="budgets.write">
+                    <Button variant="ghost" size="icon" aria-label="Удалить бюджет" hidden={lead && b.scope !== "key"} className="-mr-1.5 -mt-1.5 text-muted-foreground hover:text-destructive" onClick={() => setDeleting(b)}>
                       <Trash2 />
                     </Button>
-                  </AdminOnly>
+                  </Can>
                 </div>
                 <div className="mb-2 mt-4 flex items-baseline gap-2">
                   <span className="text-18 font-medium tabular-nums">{rub(b.spent)}</span>
@@ -103,7 +104,9 @@ export function Budgets() {
 }
 
 function CreateBudget({ open, onOpenChange, keys, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; keys: Key[]; onCreated: () => void }) {
-  const [scope, setScope] = useState<Scope>("global");
+  // Руководитель команды делит бюджет между ключами своей команды; остальные области задаёт администратор.
+  const lead = useSession().user.role === "lead";
+  const [scope, setScope] = useState<Scope>(lead ? "key" : "global");
   const [subject, setSubject] = useState("");
   const [period, setPeriod] = useState("month");
   const [limit, setLimit] = useState("");
@@ -145,7 +148,7 @@ function CreateBudget({ open, onOpenChange, keys, onCreated }: { open: boolean; 
               setSubject("");
             }}
           >
-            {scopes.map((s) => (
+            {(lead ? (["key"] as Scope[]) : scopes).map((s) => (
               <option key={s} value={s}>
                 {scopeLabel[s]}
               </option>

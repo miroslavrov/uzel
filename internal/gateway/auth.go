@@ -95,14 +95,14 @@ func (g *Gateway) EnsureAdmin(ctx context.Context, login, password string) error
 	return err
 }
 
-// withUser пропускает запрос с действующим токеном доступа. Запросы,
-// меняющие данные, доступны только администратору и попадают в перечень действий.
+// withUser пропускает запрос любого вошедшего пользователя.
 func (g *Gateway) withUser(next http.HandlerFunc) http.HandlerFunc {
-	return g.withRole("", next)
+	return g.allow("", next)
 }
 
-// withRole дополнительно требует роль role для любого запроса.
-func (g *Gateway) withRole(role string, next http.HandlerFunc) http.HandlerFunc {
+// allow пропускает запрос пользователя, у роли которого есть право perm.
+// Запросы, меняющие данные, попадают в перечень действий.
+func (g *Gateway) allow(perm string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := g.Auth.Parse(bearer(r))
 		if err != nil {
@@ -121,8 +121,12 @@ func (g *Gateway) withRole(role string, next http.HandlerFunc) http.HandlerFunc 
 			return
 		}
 		read := r.Method == http.MethodGet || r.Method == http.MethodHead
-		if (role != "" && u.Role != role) || (!read && u.Role != store.RoleAdmin && !strings.HasPrefix(r.URL.Path, "/admin/api/me")) {
-			writeError(w, 403, "forbidden", "недостаточно прав: действие доступно администратору")
+		// Руководитель без команды не получает доступа: иначе его выборка не была бы ограничена.
+		if perm != "" && (!rolePerms[u.Role][perm] || (u.Role == store.RoleLead && u.Team == "")) {
+			if !read {
+				g.event(r, u.Login, 403)
+			}
+			forbidden(w)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), userKey{}, u))
@@ -177,10 +181,9 @@ func (g *Gateway) startSession(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	g.setRefresh(w, r, refresh, s.ExpiresAt)
-	writeJSON(w, 200, map[string]any{
-		"access_token": access, "token_type": "Bearer", "expires_in": int(g.Auth.AccessTTL.Seconds()),
-		"user": u, "mode": g.Mode,
-	})
+	out := sessionView(g, u)
+	out["access_token"], out["token_type"], out["expires_in"] = access, "Bearer", int(g.Auth.AccessTTL.Seconds())
+	writeJSON(w, 200, out)
 }
 
 func (g *Gateway) setRefresh(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
@@ -284,7 +287,7 @@ func (g *Gateway) authLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) adminMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"user": actor(r), "role": actor(r).Role, "mode": g.Mode})
+	writeJSON(w, 200, sessionView(g, actor(r)))
 }
 
 // mePassword меняет собственный пароль и закрывает остальные сеансы пользователя.
@@ -333,13 +336,31 @@ func (g *Gateway) adminListUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"users": out})
 }
 
-func validRole(role string) bool { return role == store.RoleAdmin || role == store.RoleViewer }
+const roleHint = "роль: admin, security, lead или viewer"
+
+// withTeam проверяет связь роли и команды: руководителю команда обязательна,
+// у остальных ролей её нет.
+func withTeam(u *store.User) string {
+	u.Team = strings.TrimSpace(u.Team)
+	if u.Role != store.RoleLead {
+		u.Team = ""
+		return ""
+	}
+	if u.Team == "" {
+		return "руководителю команды нужно указать команду"
+	}
+	if len([]rune(u.Team)) > 64 {
+		return "название команды длиннее 64 знаков"
+	}
+	return ""
+}
 
 func (g *Gateway) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Login    string `json:"login"`
 		Name     string `json:"name"`
 		Role     string `json:"role"`
+		Team     string `json:"team"`
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
@@ -352,7 +373,7 @@ func (g *Gateway) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validRole(in.Role) {
-		writeError(w, 400, "invalid_request", "роль: admin или viewer")
+		writeError(w, 400, "invalid_request", roleHint)
 		return
 	}
 	hash, err := auth.HashPassword(in.Password)
@@ -360,7 +381,11 @@ func (g *Gateway) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", err.Error())
 		return
 	}
-	u := store.User{ID: store.NewID(), Login: login, Name: strings.TrimSpace(in.Name), Role: in.Role, PasswordHash: hash, CreatedAt: time.Now()}
+	u := store.User{ID: store.NewID(), Login: login, Name: strings.TrimSpace(in.Name), Role: in.Role, Team: in.Team, PasswordHash: hash, CreatedAt: time.Now()}
+	if msg := withTeam(&u); msg != "" {
+		writeError(w, 400, "invalid_request", msg)
+		return
+	}
 	if err := g.Store.CreateUser(r.Context(), u); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, 409, "conflict", "пользователь с таким логином уже есть")
@@ -391,6 +416,7 @@ func (g *Gateway) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name     *string `json:"name"`
 		Role     *string `json:"role"`
+		Team     *string `json:"team"`
 		Disabled *bool   `json:"disabled"`
 		Password *string `json:"password"`
 	}
@@ -414,10 +440,17 @@ func (g *Gateway) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Role != nil {
 		if !validRole(*in.Role) {
-			writeError(w, 400, "invalid_request", "роль: admin или viewer")
+			writeError(w, 400, "invalid_request", roleHint)
 			return
 		}
 		u.Role = *in.Role
+	}
+	if in.Team != nil {
+		u.Team = *in.Team
+	}
+	if msg := withTeam(&u); msg != "" {
+		writeError(w, 400, "invalid_request", msg)
+		return
 	}
 	if in.Disabled != nil {
 		u.Disabled = *in.Disabled

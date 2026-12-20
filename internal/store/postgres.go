@@ -228,6 +228,9 @@ func (p *Postgres) ListRequests(ctx context.Context, f RequestFilter) ([]Request
 	if f.Decision != "" {
 		add("decision=$%d", f.Decision)
 	}
+	if f.Team != "" {
+		add("team=$%d", f.Team)
+	}
 	if !f.Before.IsZero() {
 		add("time<$%d", f.Before)
 	}
@@ -376,16 +379,16 @@ func (p *Postgres) Spend(ctx context.Context, scope, subject string, from time.T
 	return sum, err
 }
 
-func (p *Postgres) Stats(ctx context.Context, from, to time.Time) (Stats, error) {
+func (p *Postgres) Stats(ctx context.Context, from, to time.Time, team string) (Stats, error) {
 	st := Stats{Decisions: map[string]int{}, Classes: map[string]int{}, Days: []Day{}}
 	const agg = `count(*), coalesce(sum(tokens_in),0), coalesce(sum(tokens_out),0), coalesce(sum(cost),0)`
-	const where = ` from requests where time >= $1 and time < $2`
-	if err := p.db.QueryRow(ctx, `select `+agg+where, from, to).Scan(&st.Total.Requests, &st.Total.TokensIn, &st.Total.TokensOut, &st.Total.Cost); err != nil {
+	const where = ` from requests where time >= $1 and time < $2 and ($3 = '' or team = $3)`
+	if err := p.db.QueryRow(ctx, `select `+agg+where, from, to, team).Scan(&st.Total.Requests, &st.Total.TokensIn, &st.Total.TokensOut, &st.Total.Cost); err != nil {
 		return st, err
 	}
 
 	counts := func(q string, into map[string]int) error {
-		rows, err := p.db.Query(ctx, q, from, to)
+		rows, err := p.db.Query(ctx, q, from, to, team)
 		if err != nil {
 			return err
 		}
@@ -404,13 +407,13 @@ func (p *Postgres) Stats(ctx context.Context, from, to time.Time) (Stats, error)
 		return st, err
 	}
 	if err := counts(`select f->>'class', count(distinct r.id) from requests r, jsonb_array_elements(r.findings) f
-		where r.time >= $1 and r.time < $2 group by 1`, st.Classes); err != nil {
+		where r.time >= $1 and r.time < $2 and ($3 = '' or r.team = $3) group by 1`, st.Classes); err != nil {
 		return st, err
 	}
 
 	rows, err := p.db.Query(ctx, `select to_char(time at time zone 'UTC', 'YYYY-MM-DD') d, `+agg+`,
 		count(*) filter (where decision='external'), count(*) filter (where decision='mask'),
-		count(*) filter (where decision='local'), count(*) filter (where decision='block')`+where+` group by 1 order by 1`, from, to)
+		count(*) filter (where decision='local'), count(*) filter (where decision='block')`+where+` group by 1 order by 1`, from, to, team)
 	if err != nil {
 		return st, err
 	}
@@ -428,7 +431,7 @@ func (p *Postgres) Stats(ctx context.Context, from, to time.Time) (Stats, error)
 	}
 
 	group := func(col string) ([]Group, error) {
-		rows, err := p.db.Query(ctx, `select `+col+`, `+agg+where+` and `+col+` <> '' group by 1 order by 5 desc, 2 desc, 1 limit 50`, from, to)
+		rows, err := p.db.Query(ctx, `select `+col+`, `+agg+where+` and `+col+` <> '' group by 1 order by 5 desc, 2 desc, 1 limit 50`, from, to, team)
 		if err != nil {
 			return nil, err
 		}

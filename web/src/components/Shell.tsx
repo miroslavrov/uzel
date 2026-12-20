@@ -1,10 +1,11 @@
 import * as RD from "@radix-ui/react-dialog";
-import { BarChart3, Boxes, KeyRound, KeySquare, LogOut, Menu, Moon, ScrollText, ShieldCheck, Sun, Users, Wallet } from "lucide-react";
+import { BarChart3, Boxes, History, KeyRound, KeySquare, LogOut, Menu, Moon, ScrollText, ShieldCheck, Sun, Users, Wallet } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import type { Permission } from "../lib/api";
+import { roleLabel, useSession } from "../lib/session";
 import { Button, Dialog, ErrorNote, Field, Input } from "./ui";
 
 const nav = [
@@ -14,8 +15,9 @@ const nav = [
   { to: "/budgets", label: "Бюджеты", icon: Wallet },
   { to: "/policy", label: "Политика", icon: ShieldCheck },
   { to: "/models", label: "Модели", icon: Boxes },
-  { to: "/users", label: "Пользователи", icon: Users, admin: true },
-];
+  { to: "/users", label: "Пользователи", icon: Users, perm: "users.manage" },
+  { to: "/audit", label: "Действия", icon: History, perm: "audit.read" },
+] as { to: string; label: string; icon: typeof Users; end?: boolean; perm?: Permission }[];
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -45,7 +47,7 @@ function useTheme() {
 }
 
 function Sidebar({ theme, onLogout, onNavigate, onPassword }: { theme: ReturnType<typeof useTheme>; onLogout: () => void; onNavigate?: () => void; onPassword: () => void }) {
-  const { user, mode, admin } = useSession();
+  const { user, mode, can } = useSession();
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-bar shrink-0 items-center gap-2 px-3">
@@ -55,7 +57,7 @@ function Sidebar({ theme, onLogout, onNavigate, onPassword }: { theme: ReturnTyp
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
         {nav
-          .filter((n) => admin || !n.admin)
+          .filter((n) => !n.perm || can(n.perm))
           .map((n) => (
             <NavLink
               key={n.to}
@@ -72,7 +74,8 @@ function Sidebar({ theme, onLogout, onNavigate, onPassword }: { theme: ReturnTyp
       <div className="border-t border-border px-4 pb-1 pt-3">
         <div className="truncate text-13 font-medium">{user.name || user.login}</div>
         <div className="truncate text-12 text-muted-foreground">
-          {user.login} · {admin ? "администратор" : "наблюдатель"}
+          {user.login} · {roleLabel[user.role].toLowerCase()}
+          {user.team && ` · ${user.team}`}
         </div>
       </div>
       <div className="flex items-center gap-1 p-2">

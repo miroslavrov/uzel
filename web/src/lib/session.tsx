@@ -1,19 +1,32 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { Session } from "./api";
+import type { Permission, Role, Session } from "./api";
 
 const Ctx = createContext<Session | null>(null);
 
 export const SessionProvider = Ctx.Provider;
 
-// useSession возвращает текущего пользователя панели.
+export const roleLabel: Record<Role, string> = {
+  admin: "Администратор",
+  security: "Офицер безопасности",
+  lead: "Руководитель команды",
+  viewer: "Наблюдатель",
+};
+
+export const roleHint: Record<Role, string> = {
+  admin: "Полный доступ: модели, политика, ключи, бюджеты, пользователи.",
+  security: "Меняет политику, отзывает любые ключи, видит действия в панели. Модели, бюджеты и пользователи не меняет.",
+  lead: "Видит журнал и расходы только своей команды, выпускает и отзывает её ключи, задаёт им бюджеты.",
+  viewer: "Только просмотр журнала, расходов и настроек.",
+};
+
+// useSession возвращает текущего пользователя панели и проверку его прав.
+// Права приходят от шлюза: панель по ним только скрывает то, что шлюз всё равно запретит.
 export function useSession() {
   const s = useContext(Ctx);
   if (!s) throw new Error("нет сеанса");
-  return { ...s, admin: s.user.role === "admin" };
+  return { ...s, can: (p: Permission) => s.permissions.includes(p) };
 }
 
-// AdminOnly показывает содержимое только администратору: наблюдатель видит
-// данные, но не видит действий, которые шлюз ему всё равно запретит.
-export function AdminOnly({ children }: { children: ReactNode }) {
-  return useSession().admin ? <>{children}</> : null;
+export function Can({ perm, children }: { perm: Permission; children: ReactNode }) {
+  return useSession().can(perm) ? <>{children}</> : null;
 }

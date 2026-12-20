@@ -179,17 +179,35 @@ export class ApiError extends Error {
   }
 }
 
+export type Role = "admin" | "security" | "lead" | "viewer";
+export type Permission =
+  | "overview.read"
+  | "journal.read"
+  | "keys.read"
+  | "keys.issue"
+  | "keys.revoke"
+  | "budgets.read"
+  | "budgets.write"
+  | "policy.read"
+  | "policy.write"
+  | "models.read"
+  | "models.write"
+  | "users.manage"
+  | "audit.read";
+
 export interface User {
   id: string;
   login: string;
   name: string;
-  role: "admin" | "viewer";
+  role: Role;
+  team: string;
   disabled: boolean;
   created_at: string;
   self?: boolean;
 }
 export interface Session {
   user: User;
+  permissions: Permission[];
   mode: string;
 }
 export interface AdminEvent {
@@ -205,6 +223,7 @@ export interface AdminEvent {
 // cookie, недоступной сценариям; по нему страница получает новый токен доступа.
 let access = "";
 let onUnauthorized: () => void = () => {};
+let onForbidden: () => void = () => {};
 let refreshing: Promise<Session | null> | null = null;
 
 async function raw(method: string, path: string, body?: unknown) {
@@ -227,7 +246,7 @@ async function openSession(resp: Response): Promise<Session> {
   const data = await resp.json().catch(() => null);
   if (!resp.ok) throw new ApiError(resp.status, data?.error?.message ?? `Ошибка ${resp.status}`);
   access = data.access_token;
-  return { user: data.user, mode: data.mode };
+  return { user: data.user, permissions: data.permissions ?? [], mode: data.mode };
 }
 
 export const auth = {
@@ -259,6 +278,16 @@ export const auth = {
   onUnauthorized: (fn: () => void) => {
     onUnauthorized = fn;
   },
+  // Отказ по правам означает, что роль изменили во время сеанса.
+  onForbidden: (fn: () => void) => {
+    onForbidden = fn;
+  },
+  me: async (): Promise<Session | null> => {
+    const resp = await raw("GET", "/me");
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return { user: data.user, permissions: data.permissions ?? [], mode: data.mode };
+  },
 };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -271,6 +300,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       access = "";
       onUnauthorized();
     }
+    if (resp.status === 403) onForbidden();
     throw new ApiError(resp.status, data?.error?.message ?? `Ошибка ${resp.status}`);
   }
   return data as T;
@@ -279,12 +309,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   changePassword: (current: string, next: string) => call<void>("PUT", "/me/password", { current, new: next }),
   users: () => call<{ users: User[] }>("GET", "/users").then((r) => r.users),
-  createUser: (u: { login: string; name: string; role: string; password: string }) => call<{ user: User }>("POST", "/users", u),
+  createUser: (u: { login: string; name: string; role: string; team: string; password: string }) => call<{ user: User }>("POST", "/users", u),
   updateUser: (
     id: string,
     u: Partial<{
       name: string;
       role: string;
+      team: string;
       disabled: boolean;
       password: string;
     }>,

@@ -11,7 +11,7 @@ import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { PolicyPage } from "./pages/Policy";
-import { Users } from "./pages/Users";
+import { Audit, Users } from "./pages/Users";
 
 type State = { state: "checking" } | { state: "out" } | { state: "in"; session: Session };
 
@@ -20,6 +20,8 @@ export function App() {
 
   useEffect(() => {
     auth.onUnauthorized(() => setS({ state: "out" }));
+    // Роль изменили во время сеанса: панель перечитывает права и перестаёт показывать лишнее.
+    auth.onForbidden(() => auth.me().then((session) => session && setS({ state: "in", session })));
     // Сеанс восстанавливается по cookie обновления: токен доступа после перезагрузки страницы не сохраняется.
     auth.refresh().then((session) => setS(session ? { state: "in", session } : { state: "out" }));
   }, []);
@@ -48,7 +50,8 @@ export function App() {
           <Route path="/budgets" element={<Budgets />} />
           <Route path="/policy" element={<PolicyPage />} />
           <Route path="/models" element={<Models />} />
-          {s.session.user.role === "admin" && <Route path="/users" element={<Users />} />}
+          {s.session.permissions.includes("users.manage") && <Route path="/users" element={<Users />} />}
+          {s.session.permissions.includes("audit.read") && <Route path="/audit" element={<Audit />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>
